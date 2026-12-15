@@ -1,0 +1,63 @@
+# Android patch compatibility findings
+
+Status: sampled source-compatibility audit; no patch set has been ported or declared buildable.
+
+## Exact target
+
+- DroidDeck-Proton: 11-14.8.
+- Wine source pinned by `banner-proton/PINS`: `The412Banner/proton-wine`, branch `banner-proton/11.14`, commit `23ea0b02ace10ef0fe19e34d3ade6c421dce4ff8`.
+- Android reference: `DeadFallen/proton-wine-test-packager`, branch `proton_11.0-android1`.
+- The Android reference patch set is designed around its own Wine 11.0 source and its own build configuration. It is not a drop-in Android backend for the 11-14.8 source tree.
+
+## Sampled patch base-index check
+
+Compared the old-side blob IDs embedded in selected Android patches with the exact target Wine commit tree. Only one of the ten sampled existing-file patches had a matching base blob:
+
+| Android patch | Target file | Target commit base match |
+|---|---|---|
+| `configure.ac.patch` | `configure.ac` | no |
+| `dlls_ntdll_unix_loader.c.patch` | `dlls/ntdll/unix/loader.c` | no |
+| `dlls_ntdll_unix_process_relay.c.patch` | new file | not applicable |
+| `dlls_ntdll_unix_signal_arm64.c.patch` | `dlls/ntdll/unix/signal_arm64.c` | no |
+| `dlls_winebus.sys_bus_android.c.patch` | new file | not applicable |
+| `dlls_winebus.sys_unixlib.c.patch` | `dlls/winebus.sys/unixlib.c` | yes |
+| `dlls_win32u_vulkan.c.patch` | `dlls/win32u/vulkan.c` | no |
+| `dlls_winex11.drv_vulkan.c.patch` | `dlls/winex11.drv/vulkan.c` | no |
+| `dlls_wineaaudio.drv_aaudio.c.patch` | new file | not applicable |
+| `server_protocol.def.patch` | `server/protocol.def` | no |
+
+This is a base-blob comparison, not a complete `git apply --check` run. It is enough to reject blindly copying the reference patch series; it is not evidence that every mismatching patch is impossible to port.
+
+## Build-system differences that matter
+
+The reference build:
+- configures an Android Unix host using NDK r27d / `aarch64-linux-android35`;
+- builds native Wine helper tools separately on the CI host;
+- uses TermuxFS libraries and LLVM-MinGW for Windows PE targets;
+- applies a large Android patch series before configuring;
+- configures an ARM64EC, AArch64 and i386 Windows architecture set;
+- disables Wine's Android Java driver and uses its own X11/SDL/audio integration choices;
+- stages a Termux-oriented install tree before making its WCP.
+
+The target 11-14.8 tree has a different Wine base, Proton-specific patch tiers, and a separate ARM64EC build/package layout. The Android target must therefore be an independent build mode with explicit patch compatibility checks, not a replacement for the existing SteamRT build.
+
+## Winlator package behavior verified against CMOD source
+
+The current Winlator 5.0 source:
+- accepts both `Wine` and `Proton` profile types;
+- extracts XZ-compressed TAR WCP archives;
+- explicitly creates TAR symbolic links during extraction;
+- reads `binPath`, `libPath`, and `prefixPack` from the nested Wine profile;
+- extracts `prefixPack.txz` into the container directory;
+- for ARM64EC, copies builtins from `lib/wine/aarch64-windows` into `.wine/drive_c/windows/system32`, and from `i386-windows` into `syswow64`.
+
+Therefore the current packager's `bin -> bin-arm64` symlink is supported by the importer. The prefix archive must contain the `.wine/...` tree at its root, as the packager currently creates it.
+
+## Porting rules
+
+1. Preserve the existing 11-14.8 source pins and Proton patch stack.
+2. Port Android-specific changes by subsystem, checking each against the exact Wine target tree.
+3. Do not bring in the reference AAudio, Android gamepad, Vulkan direct-present or process-broker code without confirming that Winlator actually needs the corresponding bridge and ABI.
+4. Keep Android Unix binaries distinct from Windows PE outputs; package only the ARM64 Android Unix runtime plus the Windows architectures Winlator's ARM64EC/WoW64 setup requires.
+5. Produce the Winlator WCP only as the user-facing artifact. Do not label generic Linux or Termux-oriented output as the finished package.
+6. Run archive/profile/prefix structural checks before requesting device testing.
