@@ -26,7 +26,7 @@ Compared the old-side blob IDs embedded in selected Android patches with the exa
 | `dlls_wineaaudio.drv_aaudio.c.patch` | new file | not applicable |
 | `server_protocol.def.patch` | `server/protocol.def` | no |
 
-Expanded check: the old-side blob IDs were compared for the first 60 entries in the reference patch-application list. Seventeen existing-file patches matched the exact 11-14.8 Wine tree; the remaining entries either did not match or were new-file patches. The table above is a deliberately selected set of ten high-impact examples, not the full list. This is a base-blob comparison, not a complete `git apply --check` run. It is enough to reject blindly copying the reference patch series; it is not evidence that every mismatching patch is impossible to port.
+Expanded check: all 80 entries in the reference patch-application list were inspected against the exact 11-14.8 Wine tree. Fourteen are new-file patches; among the 66 patches targeting existing files, 23 old-side blob IDs match and 43 do not. The table above is a deliberately selected set of ten high-impact examples, not the full list. This is a base-blob comparison, not a complete `git apply --check` run. It is enough to reject blindly copying the reference patch series; it is not evidence that every mismatching patch is impossible to port.
 
 ## Build-system differences that matter
 
