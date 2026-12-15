@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-arm64ec-patch-audit
+  cancel-in-progress: true
+
 jobs:
   patch-audit:
     runs-on: ubuntu-24.04
@@ -15,8 +19,11 @@ jobs:
       - name: Checkout DroidDeck-Proton 11-14.8 with pinned Wine
         uses: actions/checkout@v4
         with:
-          ref: android-arm64ec-port-audit
-          submodules: recursive
+          ref: ${{ github.sha }}
+          submodules: false
+
+      - name: Initialize only the pinned Wine submodule
+        run: git submodule update --init --depth 1 wine
 
       - name: Checkout Android Wine reference
         uses: actions/checkout@v4
