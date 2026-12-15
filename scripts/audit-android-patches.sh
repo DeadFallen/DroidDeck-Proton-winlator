@@ -43,18 +43,7 @@ for name in names:
         subprocess.run(["git", "-C", str(worktree), "apply", str(patch)], check=True)
         rows.append((name, "CLEAN"))
         continue
-    threeway = subprocess.run(
-        ["git", "-C", str(worktree), "apply", "--3way", "--check", str(patch)],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-    )
-    if threeway.returncode == 0:
-        applied = subprocess.run(
-            ["git", "-C", str(worktree), "apply", "--3way", str(patch)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-        )
-        rows.append((name, "THREE_WAY" if applied.returncode == 0 else "CONFLICT"))
-    else:
-        rows.append((name, "CONFLICT"))
+    rows.append((name, "CONFLICT"))
 
 lines = [
     "Android patch compatibility audit",
