@@ -43,7 +43,11 @@ for name in names:
         subprocess.run(["git", "-C", str(worktree), "apply", str(patch)], check=True)
         rows.append((name, "CLEAN"))
         continue
-    rows.append((name, "CONFLICT"))
+    reverse = subprocess.run(
+        ["git", "-C", str(worktree), "apply", "--reverse", "--check", str(patch)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    rows.append((name, "ALREADY_PRESENT" if reverse.returncode == 0 else "CONFLICT"))
 
 lines = [
     "Android patch compatibility audit",
