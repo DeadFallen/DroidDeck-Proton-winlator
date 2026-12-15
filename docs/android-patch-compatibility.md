@@ -41,6 +41,18 @@ The conflicts are concentrated in high-impact integration points: `configure.ac`
 
 This result is more useful than the base-blob comparison: it establishes which patches actually apply in sequence. It still does not establish that the 48 clean patches are semantically correct for Winlator, nor that the Android build links. The 32 conflicts must be ported/rebased individually; the clean patches must still be reviewed against Winlator's existing Android bridges before enabling them.
 
+## Isolated target-source branch created
+
+The user's fork now has a dedicated branch based on the exact target Wine commit:
+
+- Repository: `DeadFallen/proton-wine-test-packager`
+- Branch: [`android-arm64ec-11-14`](https://github.com/DeadFallen/proton-wine-test-packager/tree/android-arm64ec-11-14)
+- Seed commit: `6ff5a32dcfe9f180e360d5468f01931b77f61c91`
+- Source base: `23ea0b02ace10ef0fe19e34d3ade6c421dce4ff8`
+- Seed run: [49649063698](https://github.com/DeadFallen/proton-wine-test-packager/actions/runs/49649063698)
+
+The branch contains the Android reference patch set and build scripts, with 48 patches applied, 3 detected as already present, and 29 left unapplied for deliberate porting. It is an intermediate port branch and is **not build-ready**. The DroidDeck-Proton submodule pointer remains unchanged until the port is complete and validated.
+
 ## Build-system differences that matter
 
 The reference build:
