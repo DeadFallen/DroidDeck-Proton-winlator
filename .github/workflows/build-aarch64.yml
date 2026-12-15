@@ -12,6 +12,17 @@ name: Build DroidDeck-Proton (aarch64)
 # cached is skipped. Only the wine group keeps the time-sliced stages (up to three).
 
 on:
+  push:
+    branches:
+      - winlator-11-14.8
+    paths:
+      - ".github/workflows/build-aarch64.yml"
+      - "scripts/package-winlator-wcp.sh"
+      - "tests/test-package-winlator-wcp.sh"
+      - "banner-proton/**"
+      - "patches/**"
+      - "wine/**"
+      - "Makefile.in"
   workflow_dispatch:
     inputs:
       publish:
@@ -469,6 +480,48 @@ jobs:
           exports "$(find x -name ntdll.so)" > new-exports.txt
           echo "ntdll.so exports: old $(wc -l < old-exports.txt), new $(wc -l < new-exports.txt)"
           diff old-exports.txt new-exports.txt && echo "ntdll.so exports unchanged"
+
+  winlator-wcp:
+    name: Package Winlator WCP
+    needs: [meta, assemble, verify]
+    if: "!cancelled() && needs.assemble.result == 'success' && needs.verify.result == 'success'"
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.meta.outputs.build_name }}
+          path: input
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-info
+          path: build-info
+      - name: Extract ARM64EC build and provenance
+        id: extract
+        run: |
+          mkdir -p unpack
+          tar -xzf "input/${{ needs.meta.outputs.build_name }}.tar.gz" -C unpack
+          FILES_DIR=$(find unpack -mindepth 2 -maxdepth 2 -type d -name files -print -quit)
+          BUILD_INFO=$(find build-info -type f -name '*.build-info.json' -print -quit)
+          test -n "$FILES_DIR"
+          test -n "$BUILD_INFO"
+          echo "files_dir=$FILES_DIR" >> "$GITHUB_OUTPUT"
+          echo "build_info=$BUILD_INFO" >> "$GITHUB_OUTPUT"
+      - name: Test Winlator WCP packager
+        run: bash tests/test-package-winlator-wcp.sh
+      - name: Build Winlator WCP
+        run: |
+          VERSION=$(tr -d '[:space:]' < banner-proton/VERSION)
+          bash scripts/package-winlator-wcp.sh "${{ steps.extract.outputs.files_dir }}" out "$VERSION" "${{ steps.extract.outputs.build_info }}"
+      - name: Upload Winlator WCP
+        uses: actions/upload-artifact@v5
+        with:
+          name: proton-${{ needs.meta.outputs.version }}-arm64ec-wcp
+          path: out/proton-*.wcp*
+          if-no-files-found: error
+          retention-days: 30
 
   release:
     name: Release
