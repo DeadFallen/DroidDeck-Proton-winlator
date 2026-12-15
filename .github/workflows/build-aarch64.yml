@@ -1,4 +1,4 @@
-name: Build DroidDeck-Proton (aarch64)
+name: Linux ARM64 reference build (NOT Android; reusable only)
 
 # Parallel build (see banner-proton/ci.sh and _group.yml):
 #
@@ -12,7 +12,7 @@ name: Build DroidDeck-Proton (aarch64)
 # cached is skipped. Only the wine group keeps the time-sliced stages (up to three).
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       package_linux_layout_test:
         description: "Create a Linux-only WCP packaging smoke test (NOT an Android runtime)"
