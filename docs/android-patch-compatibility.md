@@ -53,6 +53,15 @@ The user's fork now has a dedicated branch based on the exact target Wine commit
 
 The branch contains the Android reference patch set and build scripts. A second pass confirmed all 51 clean/already-present changes are now in the branch; a controlled three-way attempt did not safely merge any of the remaining 29 patches. Those 29 are left unapplied for deliberate porting. The current branch head is `d8f717dc7af6d3cbc090caa7521044196ba5636d`. It is an intermediate port branch and is **not build-ready**. The DroidDeck-Proton submodule pointer remains unchanged until the port is complete and validated.
 
+## First two Winlator-specific conflict ports validated
+
+The target Wine fork now contains a separate `android/patches-winlator/` series, with an apply script and a check-only CI job. The first two adaptations pass reverse-apply validation against the exact Wine 11.14 source in [workflow 49652677118](https://github.com/DeadFallen/proton-wine-test-packager/actions/runs/49652677118).
+
+- **NTDLL loader:** on AArch64, AMD64 PE builtins resolve from `aarch64-windows` (the layout Winlator actually installs); non-AArch64 builds retain `x86_64-windows`. `mallopt(M_PERTURB, ...)` is guarded because Bionic may not define `M_PERTURB`. Eclipse-specific process-broker/JNI changes are deliberately omitted.
+- **WinePulse:** Android builds skip the unsupported/undesired robust priority-inheritance mutex attributes and cleanup-handler path; a failed PulseAudio timer-event creation now cleans up the period/list entries instead of leaving a null event to be destroyed later.
+
+These are selective Winlator adaptations, not wholesale imports of the conflicting 11.0 patches. The patch checker reports both as already present in the current branch.
+
 ## Build-system differences that matter
 
 The reference build:
