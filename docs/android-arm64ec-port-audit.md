@@ -9,6 +9,14 @@ Status: engineering audit only. No Android build has been claimed as successful.
 - Existing Winlator package target: XZ-compressed TAR WCP, profile at archive root, paths `bin` and `lib`, with a prefix pack.
 - Winlator CMOD/Ludashi recognizes both profile types `Wine` and `Proton`. The type must describe the component semantics; it must not be changed merely to imitate another project.
 
+## Critical distinction: Linux ARM64 is not Android ARM64
+
+The existing `build-aarch64.yml` workflow uses the SteamRT SDK image and produces a Linux aarch64 runtime. Its ELF binaries are not converted into Android/Bionic binaries by placing them in a WCP archive. The WCP packager branch is therefore a packaging-format/layout experiment only, not a Redmi 14C runtime.
+
+To prevent accidental misuse, the Linux reference workflow on `winlator-11-14.8` is now manual-only, and its WCP smoke-test artifact is disabled by default and explicitly labelled non-Android. No Linux artifact will be presented as the requested Winlator component.
+
+The actual deliverable must be built with the Android NDK for `aarch64-linux-android`, with the Windows PE architectures required by Winlator's ARM64EC/WoW64 setup. Only that Android-targeted build can proceed to the production WCP packaging and device testing.
+
 ## Android build reference inspected
 
 The user's fork `DeadFallen/proton-wine-test-packager` tracks `AndreVto/proton-wine`, branch `proton_11.0-android1`.
