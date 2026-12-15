@@ -12,20 +12,12 @@ name: Build DroidDeck-Proton (aarch64)
 # cached is skipped. Only the wine group keeps the time-sliced stages (up to three).
 
 on:
-  push:
-    branches:
-      - winlator-11-14.8
-    paths:
-      - ".github/workflows/build-aarch64.yml"
-      - ".github/workflows/test-wcp-packager.yml"
-      - "scripts/package-winlator-wcp.sh"
-      - "tests/test-package-winlator-wcp.sh"
-      - "banner-proton/**"
-      - "patches/**"
-      - "wine/**"
-      - "Makefile.in"
   workflow_dispatch:
     inputs:
+      package_linux_layout_test:
+        description: "Create a Linux-only WCP packaging smoke test (NOT an Android runtime)"
+        type: boolean
+        default: false
       publish:
         description: "Publish the tarball as the latest GitHub release (main only)"
         type: boolean
@@ -483,9 +475,9 @@ jobs:
           diff old-exports.txt new-exports.txt && echo "ntdll.so exports unchanged"
 
   winlator-wcp:
-    name: Package Winlator WCP
+    name: Linux WCP layout smoke test (NOT Android)
     needs: [meta, assemble, verify]
-    if: "!cancelled() && needs.assemble.result == 'success' && needs.verify.result == 'success'"
+    if: "inputs.package_linux_layout_test && !cancelled() && needs.assemble.result == 'success' && needs.verify.result == 'success'"
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -519,7 +511,7 @@ jobs:
       - name: Upload Winlator WCP
         uses: actions/upload-artifact@v5
         with:
-          name: proton-${{ needs.meta.outputs.version }}-arm64ec-wcp
+          name: proton-${{ needs.meta.outputs.version }}-linux-layout-smoke-test-not-android-wcp
           path: out/proton-*.wcp*
           if-no-files-found: error
           retention-days: 30
