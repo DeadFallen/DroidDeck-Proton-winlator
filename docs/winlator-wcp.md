@@ -36,4 +36,4 @@ The packaging self-test builds a small synthetic dist tree and checks:
 - the nested `prefixPack.txz` layout;
 - removal of generated `lib/wine` symlinks from the prefix.
 
-The packaging smoke test is disabled by default and runs only when `package_linux_layout_test` is explicitly enabled by a workflow caller. It proves archive structure only. No Android Unix runtime is built here; no Winlator APK is built or installed.
+The packaging smoke test is disabled by default and runs only when `package_linux_layout_test` is explicitly enabled by a workflow caller. The Linux release job is disabled on this branch. This proves archive structure only. No Android Unix runtime is built here; no Winlator APK is built or installed.
