@@ -1,0 +1,58 @@
+# Android ARM64EC port audit for Winlator
+
+Status: engineering audit only. No Android build has been claimed as successful.
+
+## Baseline
+
+- Proton source: DroidDeck-Proton 11-14.8, branch `winlator-11-14.8`.
+- Pinned Wine submodule: `The412Banner/proton-wine`, branch `banner-proton/11.14`, commit `23ea0b02ace10ef0fe19e34d3ade6c421dce4ff8`.
+- Existing Winlator package target: XZ-compressed TAR WCP, profile at archive root, paths `bin` and `lib`, with a prefix pack.
+- Winlator CMOD/Ludashi recognizes both profile types `Wine` and `Proton`. The type must describe the component semantics; it must not be changed merely to imitate another project.
+
+## Android build reference inspected
+
+The user's fork `DeadFallen/proton-wine-test-packager` tracks `AndreVto/proton-wine`, branch `proton_11.0-android1`.
+
+Its workflow uses:
+- Android NDK r27d (27.3.13750724), target `aarch64-linux-android35`;
+- TermuxFS aarch64 userspace dependencies;
+- LLVM-MinGW for Windows PE targets;
+- native Wine build tools built separately on the CI host;
+- an ARM64EC configure/build/install stage;
+- Android-specific patches for input/bus, audio, X11 and related Android integration.
+
+The reference workflow currently labels its WCP profile as `Proton` and publishes an Eclipse-oriented release. That release step is not required for Winlator delivery. Its artifact is not automatically a Winlator CMOD/Ludashi component just because it has a `.wcp` suffix.
+
+## Compatibility boundary
+
+The reference build is based on Valve Wine `proton_11.0`. DroidDeck 11-14.8 pins a different Wine tree and carries its own Proton patch stack, DXVK/VKD3D/FEX pins, multi-architecture build rules and packaging assumptions.
+
+Therefore, copying the reference workflow or its Android patches wholesale is unsafe. In particular:
+- Android patches must be checked against the exact pinned Wine commit before application.
+- Configure options, generated Wine tools, sysroot paths and install layout must be reconciled with the DroidDeck source tree.
+- The Android Unix side must target `aarch64-linux-android`; it is required runtime code, not a desktop Linux build.
+- Windows PE outputs must include the architectures Winlator's ARM64EC/WoW64 setup actually needs.
+- Existing Proton components and prefix contents must not be silently dropped during an Android port.
+
+## Port plan
+
+1. Validate each candidate Android patch against the pinned Wine submodule. Record clean applies, rejects and semantic conflicts.
+2. Port the Android toolchain setup as a separate build target, leaving the current SteamRT build untouched.
+3. Build Wine's native helper tools on the CI host, then cross-build Android Unix and Windows PE targets with explicit toolchains.
+4. Stage outputs into the exact directory structure consumed by the Winlator packager.
+5. Produce only the Winlator WCP artifact for user delivery. Do not publish generic Linux tarballs as installable components.
+6. Verify archive format, root profile, type, bin/lib paths, Wine loaders, required Unix/PE libraries and prefix archive before marking an artifact ready.
+7. Keep device validation explicitly pending until the user tests the completed WCP.
+
+## Acceptance checks
+
+A build is not considered ready unless all checks pass:
+- source provenance matches the pinned 11-14.8 commit and Wine submodule SHA;
+- no x86_64 or i386 Unix runtime is accidentally packaged as the Android runtime;
+- ARM64 Unix loader and ARM64/ARM64EC Windows DLLs are present;
+- Winlator profile type and paths match the actual archive contents;
+- archive compression and TAR layout match Winlator's importer;
+- the prefix pack extracts to the structure expected by Winlator;
+- no desktop-Linux release archive is presented as the user-facing result.
+
+This branch is an isolated port-audit branch. The existing `winlator-11-14.8` branch and its current build workflow remain unchanged.
