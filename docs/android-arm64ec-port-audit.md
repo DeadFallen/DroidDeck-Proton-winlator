@@ -13,7 +13,7 @@ Status: engineering audit only. No Android build has been claimed as successful.
 
 The existing `build-aarch64.yml` workflow uses the SteamRT SDK image and produces a Linux aarch64 runtime. Its ELF binaries are not converted into Android/Bionic binaries by placing them in a WCP archive. The WCP packager branch is therefore a packaging-format/layout experiment only, not a Redmi 14C runtime.
 
-To prevent accidental misuse, the Linux reference workflow on `winlator-11-14.8` is now manual-only, and its WCP smoke-test artifact is disabled by default and explicitly labelled non-Android. No Linux artifact will be presented as the requested Winlator component.
+To prevent accidental misuse, the Linux reference workflow on `winlator-11-14.8` is now reusable-only (no push or manual trigger), and its WCP smoke-test artifact is disabled by default and explicitly labelled non-Android. No Linux artifact will be presented as the requested Winlator component.
 
 The actual deliverable must be built with the Android NDK for `aarch64-linux-android`, with the Windows PE architectures required by Winlator's ARM64EC/WoW64 setup. Only that Android-targeted build can proceed to the production WCP packaging and device testing.
 
