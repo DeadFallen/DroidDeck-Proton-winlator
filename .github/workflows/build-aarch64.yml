@@ -523,3 +523,45 @@ jobs:
               exit 1
               ;;
           esac
+
+  winlator-wcp:
+    name: Package Winlator WCP
+    needs: [meta, assemble, verify]
+    if: "!cancelled() && needs.assemble.result == 'success' && needs.verify.result == 'success'"
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.meta.outputs.build_name }}
+          path: input
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-info
+          path: build-info
+      - name: Extract ARM64EC build and provenance
+        id: extract
+        run: |
+          mkdir -p unpack
+          tar -xzf "input/${{ needs.meta.outputs.build_name }}.tar.gz" -C unpack
+          FILES_DIR=$(find unpack -mindepth 2 -maxdepth 2 -type d -name files -print -quit)
+          BUILD_INFO=$(find build-info -type f -name '*.build-info.json' -print -quit)
+          test -n "$FILES_DIR"
+          test -n "$BUILD_INFO"
+          echo "files_dir=$FILES_DIR" >> "$GITHUB_OUTPUT"
+          echo "build_info=$BUILD_INFO" >> "$GITHUB_OUTPUT"
+      - name: Test Winlator WCP packager
+        run: bash tests/test-package-winlator-wcp.sh
+      - name: Build Winlator WCP
+        run: |
+          VERSION=$(tr -d '[:space:]' < banner-proton/VERSION)
+          bash scripts/package-winlator-wcp.sh "${{ steps.extract.outputs.files_dir }}" out "$VERSION" "${{ steps.extract.outputs.build_info }}"
+      - name: Upload Winlator WCP
+        uses: actions/upload-artifact@v5
+        with:
+          name: proton-11-14.6-arm64ec-wcp
+          path: out/proton-*.wcp*
+          if-no-files-found: error
+          retention-days: 30
