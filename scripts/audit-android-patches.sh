@@ -25,7 +25,7 @@ python3 - "$PATCH_SCRIPT" "$REFERENCE/android/patches" "$WORKTREE" "$ROOT/androi
 import pathlib, re, subprocess, sys
 
 script, patch_dir, worktree, report_path = map(pathlib.Path, sys.argv[1:])
-names = re.findall(r'"([^"]+\\.patch)"', script.read_text(encoding="utf-8"))
+names = re.findall(r'"([^"]+\.patch)"', script.read_text(encoding="utf-8"))
 if not names:
     raise SystemExit("No patch list found in Android reference script")
 
