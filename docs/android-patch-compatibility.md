@@ -62,6 +62,15 @@ The target Wine fork now contains a separate `android/patches-winlator/` series,
 
 These are selective Winlator adaptations, not wholesale imports of the conflicting 11.0 patches. The patch checker reports both as already present in the current branch.
 
+## Input, XShm and windowing patch review
+
+Additional checks against Winlator's own source and ImageFs established:
+
+- The Winlator 5.0 `android_sysvshm/sys/shm.h` header is content-identical to the Android reference header. ImageFs already contains `libandroid-sysvshm.so`; the XShm include path can use the matching ABI without building or packaging a second helper library.
+- The Android gamepad bus reads `WINE_ANDROID_GAMEPAD_SHM_DIR`. Winlator does not currently export that variable, so this bridge remains dormant. The SDL bus can load the `libSDL2-2.0.so` already present in ImageFs.
+- The Android X11 window metadata and XShm patches are already present in the pinned Wine 11.14 base.
+- The conflicting `win32u/window.c` geometry-cache patch depends on new `client_surface` fields and the reference direct-present path. The related Vulkan/OpenGL direct-present patches target an `ANativeWindow` bridge, not Winlator DisplayX. They are intentionally not ported as a bundle.
+
 ## Build-system differences that matter
 
 The reference build:
