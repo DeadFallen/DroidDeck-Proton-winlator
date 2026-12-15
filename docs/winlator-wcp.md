@@ -1,12 +1,14 @@
-# Winlator WCP packaging
+# Winlator WCP packaging format test
+
+> **Not an Android Wine build.** The current input comes from DroidDeck-Proton's SteamRT Linux aarch64 build. Wrapping those ELF binaries in a Winlator WCP archive does not convert them to Android/Bionic binaries. This artifact must not be installed or presented as the Redmi 14C runtime. The WCP script and self-test currently validate archive layout only.
 
 This branch keeps the upstream DroidDeck-Proton **11-14.8** Wine source and adds a separate packaging path for Winlator. It does not patch Wine or change the upstream Proton pins.
 
 ## Output
 
-The ARM64 build workflow produces a second artifact after the original Proton tarball passes its verification job:
+When explicitly enabled, the manual Linux reference workflow can produce a second artifact after the original SteamRT Linux tarball passes verification. It is named as a layout smoke test, not as an Android runtime:
 
-- `proton-11-14.8-arm64ec.wcp`
+- `proton-11-14.8-linux-layout-smoke-test-not-android-wcp` (artifact name)
 - XZ-compressed tar archive, with `profile.json` at its root
 - Content type `Proton`, profile version `11-14.8-arm64ec`, version code `1`
 - Runtime layout: `bin/`, `bin-arm64/`, `lib/`, `share/`, `prefixPack.txz`, and the pinned `build-info.json` provenance record
@@ -34,4 +36,4 @@ The packaging self-test builds a small synthetic dist tree and checks:
 - the nested `prefixPack.txz` layout;
 - removal of generated `lib/wine` symlinks from the prefix.
 
-The real packaging job runs only after the upstream Proton tarball verification succeeds. The resulting WCP is a separate artifact; no Winlator APK is built or installed by this workflow.
+The packaging smoke test is disabled by default and runs only when `package_linux_layout_test` is explicitly enabled on the manual workflow. It proves archive structure only. No Android Unix runtime is built here; no Winlator APK is built or installed.
