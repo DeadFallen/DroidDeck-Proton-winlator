@@ -51,7 +51,7 @@ The user's fork now has a dedicated branch based on the exact target Wine commit
 - Source base: `23ea0b02ace10ef0fe19e34d3ade6c421dce4ff8`
 - Seed run: [49649063698](https://github.com/DeadFallen/proton-wine-test-packager/actions/runs/49649063698)
 
-The branch contains the Android reference patch set and build scripts, with 48 patches applied, 3 detected as already present, and 29 left unapplied for deliberate porting. It is an intermediate port branch and is **not build-ready**. The DroidDeck-Proton submodule pointer remains unchanged until the port is complete and validated.
+The branch contains the Android reference patch set and build scripts. A second pass confirmed all 51 clean/already-present changes are now in the branch; a controlled three-way attempt did not safely merge any of the remaining 29 patches. Those 29 are left unapplied for deliberate porting. The current branch head is `d8f717dc7af6d3cbc090caa7521044196ba5636d`. It is an intermediate port branch and is **not build-ready**. The DroidDeck-Proton submodule pointer remains unchanged until the port is complete and validated.
 
 ## Build-system differences that matter
 
