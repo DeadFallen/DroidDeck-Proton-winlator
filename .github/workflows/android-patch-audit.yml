@@ -1,0 +1,37 @@
+name: Android ARM64EC patch compatibility audit
+
+on:
+  push:
+    branches: [android-arm64ec-port-audit]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout DroidDeck-Proton 11-14.8 with pinned Wine
+        uses: actions/checkout@v4
+        with:
+          ref: android-arm64ec-port-audit
+          submodules: recursive
+
+      - name: Checkout Android Wine reference
+        uses: actions/checkout@v4
+        with:
+          repository: DeadFallen/proton-wine-test-packager
+          ref: proton_11.0-android1
+          path: android-reference
+
+      - name: Check Android patch compatibility against pinned Wine
+        run: bash scripts/audit-android-patches.sh
+
+      - name: Upload compatibility report
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-patch-compatibility-report
+          path: android-patch-audit.txt
+          if-no-files-found: error
+          retention-days: 30
