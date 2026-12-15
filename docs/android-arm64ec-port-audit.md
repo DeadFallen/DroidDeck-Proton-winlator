@@ -64,3 +64,11 @@ A build is not considered ready unless all checks pass:
 - no desktop-Linux release archive is presented as the user-facing result.
 
 This branch is an isolated port-audit branch. The existing `winlator-11-14.8` branch and its current build workflow remain unchanged.
+
+## Update: exact-source patch audit
+
+The 80-patch Android reference series was checked sequentially against the pinned Wine submodule commit `23ea0b02ace10ef0fe19e34d3ade6c421dce4ff8` in workflow [49655325267](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/49655325267): 48 patches apply cleanly, 3 are already present, and 29 conflict. The full report is attached to that workflow run as `android-patch-compatibility-report`.
+
+The reference repository `DeadFallen/proton-wine-test-packager` is a fork of `AndreVto/proton-wine` (Wine 11.0 Android reference). A successful configure experiment there is not a configure/build result for the exact DroidDeck-Proton 11-14.8 source. It will be used only to transfer verified toolchain and packaging techniques after compatibility review. No WCP from that reference branch is a valid 11-14.8 deliverable.
+
+Next work is to classify the 29 conflicts, port only the necessary Winlator Android behavior onto the exact Wine 11.14 tree, and then run the Android configure/build against that exact source. The Wine submodule pointer and existing Proton patch tiers must remain intact.
