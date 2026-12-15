@@ -124,3 +124,22 @@ These decisions intentionally avoid importing Eclipse-specific services or relyi
 4. Keep Android Unix binaries distinct from Windows PE outputs; package only the ARM64 Android Unix runtime plus the Windows architectures Winlator's ARM64EC/WoW64 setup requires.
 5. Produce the Winlator WCP only as the user-facing artifact. Do not label generic Linux or Termux-oriented output as the finished package.
 6. Run archive/profile/prefix structural checks before requesting device testing.
+
+
+## Update: Winlator-specific port status (2026-12-15)
+
+The initial 48-clean / 3-already-present / 29-conflict count above describes the first sequential apply pass. The later filtered audit in `android-patch-audit.txt` separates platform-specific exclusions and the two manual adaptations:
+
+- 47 reference changes are already present in the target tree.
+- 27 reference changes remain conflicting and are not blindly applied.
+- 4 DRM/fsync patches are excluded because the Redmi 14C Mali path does not establish the required DRM syncobj device and ioctl support.
+- 1 NTDLL loader change was ported selectively for Winlator's ARM64EC directory layout.
+- 1 WinePulse change was adapted for Bionic and Winlator's PulseAudio lifecycle.
+
+A third Winlator-specific patch now replaces XKB-only key translation calls with core X11 keyboard mapping. The patch checker passed all three Winlator patches (loader, WinePulse, X11 keyboard) against the exact Wine 11.14 source in workflow [49654013625](https://github.com/DeadFallen/proton-wine-test-packager/actions/runs/49654013625).
+
+The target-source branch is now `DeadFallen/proton-wine-test-packager:android-arm64ec-11-14`, based on the pinned `23ea0b02ace10ef0fe19e34d3ade6c421dce4ff8` commit. Its latest recorded head at this update is `b3eb25f37a6e6ae9b8da95847ab63e4060a99fb9`.
+
+A Winlator ImageFs-aware Android configure preflight has been added. NDK r27d, LLVM-MinGW, TermuxFS headers/pkg-config metadata and the checksum-verified Winlator 5.0 ImageFs all downloaded successfully. The first run stopped while building host-side Wine helper tools because the CI runner lacked 32-bit development libraries. The workflow now installs GCC/G++ multilib and reruns the preflight (run [49655207300](https://github.com/DeadFallen/proton-wine-test-packager/actions/runs/49655207300), pending at the time of this update). **No Android target configure or Wine build has passed yet.**
+
+The configure target explicitly disables Wine's Android JNI driver, uses Winlator ImageFs runtime libraries for linking, and keeps TermuxFS limited to headers/pkg-config metadata. It does not produce a Linux Wine package, a WCP, or a Winlator APK.
