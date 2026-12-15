@@ -3,7 +3,7 @@ name: Test Winlator WCP packager
 on:
   push:
     branches:
-      - winlator-11-14.6
+      - winlator-11-14.8
     paths:
       - "scripts/package-winlator-wcp.sh"
       - "tests/test-package-winlator-wcp.sh"
