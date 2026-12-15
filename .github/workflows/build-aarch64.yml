@@ -17,6 +17,7 @@ on:
       - winlator-11-14.8
     paths:
       - ".github/workflows/build-aarch64.yml"
+      - ".github/workflows/test-wcp-packager.yml"
       - "scripts/package-winlator-wcp.sh"
       - "tests/test-package-winlator-wcp.sh"
       - "banner-proton/**"
