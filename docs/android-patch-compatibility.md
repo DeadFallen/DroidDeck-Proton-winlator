@@ -30,11 +30,12 @@ Expanded check: all 80 entries in the reference patch-application list were insp
 
 ## Sequential apply-check result on the pinned 11-14.8 tree
 
-A GitHub Actions audit ran the reference patch list in its original order against the exact Wine submodule commit, applying each patch that passed `git apply --check` before checking the next one.
+A GitHub Actions audit ran the reference patch list in its original order against the exact Wine submodule commit. Each patch was checked forward; if that failed, it was checked in reverse to detect changes already present in the target tree.
 
 - **48 of 80 patches applied cleanly.**
-- **32 of 80 patches conflicted** with the pinned 11-14.8 tree or the already-applied preceding patches.
-- The audit job completed successfully and uploaded the report: [workflow run 49648081873](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/49648081873).
+- **3 of 80 were already present** and were not applied a second time.
+- **29 of 80 still conflict** with the pinned 11-14.8 tree or the already-applied preceding patches.
+- The updated audit completed successfully and uploaded the report: [workflow run 49649043940](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/49649043940).
 
 The conflicts are concentrated in high-impact integration points: `configure.ac`; NTDLL loader, ARM64 signal/thread and sync code; Win32u OpenGL/Vulkan/window handling; Winex11 keyboard/OpenGL and driver headers; WinePulse/GStreamer; and server sync/build files. The process-relay additions, Android bus/audio additions, several loader changes, and a number of supporting patches applied cleanly.
 
