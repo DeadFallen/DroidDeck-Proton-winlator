@@ -78,6 +78,12 @@ The current Winlator 5.0 source:
 
 Therefore the current packager's `bin -> bin-arm64` symlink is supported by the importer. The prefix archive must contain the `.wine/...` tree at its root, as the packager currently creates it.
 
+## Exact Winlator ImageFs runtime libraries inspected
+
+The Winlator 5.0 ImageFs was downloaded and checksum-verified in [workflow 49650551411](https://github.com/DeadFallen/proton-wine-test-packager/actions/runs/49650551411). Its manifest is documented in the target-source branch at [docs/winlator-imagefs-runtime.md](https://github.com/DeadFallen/proton-wine-test-packager/blob/android-arm64ec-11-14/docs/winlator-imagefs-runtime.md).
+
+It already supplies X11, PulseAudio 13.0, ALSA with the Android audio-server plugin, SDL2, GStreamer 1.26.1, Vulkan loader 1.4.315, FreeType, Fontconfig, `libandroid-sysvshm.so`, and `libc++_shared.so`. EGL/GLES come from Android system libraries; ImageFs has no `libGL.so.1`, so GStreamer GL must remain disabled. This confirms that the Android Wine build should link against the Winlator ImageFs runtime ABI and must not package duplicate Termux runtime libraries.
+
 ## Winlator-specific port scope
 
 The Android reference is aimed at a different Android host app. Its patches must be filtered against Winlator's existing interfaces:
