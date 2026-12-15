@@ -63,7 +63,7 @@ with tarfile.open(archive, "r:xz") as tf:
     assert profile["versionName"] == "11-14.8-arm64ec"
     import re
     match = re.fullmatch(r"(wine|proton)-([0-9.]+)-?([0-9.]+)?-(x86|x86_64|arm64ec)", "proton-" + profile["versionName"])
-    assert match and match.groups() == ("proton", "11", "14.6", "arm64ec")
+    assert match and match.groups() == ("proton", "11", "14.8", "arm64ec")
     assert profile["wine"]["binPath"] == "bin"
     assert profile["wine"]["libPath"] == "lib"
     assert profile["wine"]["prefixPack"] == "prefixPack.txz"
