@@ -117,7 +117,7 @@ cat > "$ROOT/profile.json" <<EOF
   "type": "Proton",
   "versionName": "$PACKAGE_VERSION",
   "versionCode": 1,
-  "description": "DroidDeck-Proton $VERSION ARM64EC runtime adapted for Winlator. Uses the Winlator FEXCore component selected by the container.",
+  "description": "DroidDeck-Proton $VERSION Linux ARM64EC reference build. Packaging smoke test only; not an Android runtime.",
   "files": [],
   "wine": {
     "binPath": "bin",
