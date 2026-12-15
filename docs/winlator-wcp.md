@@ -6,7 +6,7 @@ This branch keeps the upstream DroidDeck-Proton **11-14.8** Wine source and adds
 
 ## Output
 
-When explicitly enabled, the manual Linux reference workflow can produce a second artifact after the original SteamRT Linux tarball passes verification. It is named as a layout smoke test, not as an Android runtime:
+When explicitly enabled, the reusable Linux reference workflow can produce a second artifact after the original SteamRT Linux tarball passes verification. It is named as a layout smoke test, not as an Android runtime:
 
 - `proton-11-14.8-linux-layout-smoke-test-not-android-wcp` (artifact name)
 - XZ-compressed tar archive, with `profile.json` at its root
@@ -36,4 +36,4 @@ The packaging self-test builds a small synthetic dist tree and checks:
 - the nested `prefixPack.txz` layout;
 - removal of generated `lib/wine` symlinks from the prefix.
 
-The packaging smoke test is disabled by default and runs only when `package_linux_layout_test` is explicitly enabled on the manual workflow. It proves archive structure only. No Android Unix runtime is built here; no Winlator APK is built or installed.
+The packaging smoke test is disabled by default and runs only when `package_linux_layout_test` is explicitly enabled by a workflow caller. It proves archive structure only. No Android Unix runtime is built here; no Winlator APK is built or installed.
