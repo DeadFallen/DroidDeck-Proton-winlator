@@ -28,6 +28,18 @@ Compared the old-side blob IDs embedded in selected Android patches with the exa
 
 Expanded check: all 80 entries in the reference patch-application list were inspected against the exact 11-14.8 Wine tree. Fourteen are new-file patches; among the 66 patches targeting existing files, 23 old-side blob IDs match and 43 do not. The table above is a deliberately selected set of ten high-impact examples, not the full list. This is a base-blob comparison, not a complete `git apply --check` run. It is enough to reject blindly copying the reference patch series; it is not evidence that every mismatching patch is impossible to port.
 
+## Sequential apply-check result on the pinned 11-14.8 tree
+
+A GitHub Actions audit ran the reference patch list in its original order against the exact Wine submodule commit, applying each patch that passed `git apply --check` before checking the next one.
+
+- **48 of 80 patches applied cleanly.**
+- **32 of 80 patches conflicted** with the pinned 11-14.8 tree or the already-applied preceding patches.
+- The audit job completed successfully and uploaded the report: [workflow run 49648081873](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/49648081873).
+
+The conflicts are concentrated in high-impact integration points: `configure.ac`; NTDLL loader, ARM64 signal/thread and sync code; Win32u OpenGL/Vulkan/window handling; Winex11 keyboard/OpenGL and driver headers; WinePulse/GStreamer; and server sync/build files. The process-relay additions, Android bus/audio additions, several loader changes, and a number of supporting patches applied cleanly.
+
+This result is more useful than the base-blob comparison: it establishes which patches actually apply in sequence. It still does not establish that the 48 clean patches are semantically correct for Winlator, nor that the Android build links. The 32 conflicts must be ported/rebased individually; the clean patches must still be reviewed against Winlator's existing Android bridges before enabling them.
+
 ## Build-system differences that matter
 
 The reference build:
