@@ -78,6 +78,20 @@ The current Winlator 5.0 source:
 
 Therefore the current packager's `bin -> bin-arm64` symlink is supported by the importer. The prefix archive must contain the `.wine/...` tree at its root, as the packager currently creates it.
 
+## Winlator-specific port scope
+
+The Android reference is aimed at a different Android host app. Its patches must be filtered against Winlator's existing interfaces:
+
+- **Audio:** Winlator already runs its own PulseAudio service and ships an Android/Oboe ALSA plugin. The reference AAudio driver is not enabled by default for this port; keep Wine PulseAudio/ALSA as the initial path and only add another driver if the existing path proves insufficient.
+- **SysVSHM:** Winlator already exports `ANDROID_SYSVSHM_SERVER` and preloads its own `libandroid-sysvshm.so`. Do not package a duplicate helper until ABI compatibility has been checked.
+- **DNS/NDIS:** Winlator exports `ANDROID_RESOLV_DNS` and `WINE_NEW_NDIS=1`; the reference DNS and NDIS patches are relevant and were among the cleanly applied patches.
+- **Process relay/JNI:** Winlator launches the Wine executable as a native process and does not set `WINE_ANDROID_PROCESS_BROKER`. The reference process-broker path and Java exit callback are not enabled for this port. Keep only the loader fixes actually needed by ARM64EC and Android Bionic.
+- **Prefix paths:** the reference `server.c` patch hard-codes Eclipse Gaming's app-private path and drive mappings. Those paths are wrong for Winlator and must not be copied.
+- **Graphics:** the reference `win32u`/`winex11` direct-present changes target its Android surface bridge. Winlator already supplies DisplayX and its Vulkan layer, so those patches are not ported unless their interface is deliberately adapted to DisplayX.
+- **Fsync:** the reference Android fsync patch opens `/dev/dri/renderD*` and requires both DRM syncobj and timeline capabilities. That dependency is not established on the Redmi 14C Mali/MediaTek path. Do not enable this DRM-backed fsync implementation without proving the required render node and ioctl support; retain the Proton fsync path or use a compatible eventfd/esync fallback instead.
+
+These decisions intentionally avoid importing Eclipse-specific services or relying on a Qualcomm/DRM path that may not exist on the target device.
+
 ## Porting rules
 
 1. Preserve the existing 11-14.8 source pins and Proton patch stack.
