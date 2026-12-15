@@ -517,9 +517,9 @@ jobs:
           retention-days: 30
 
   release:
-    name: Release
+    name: Release (disabled on Winlator branch)
     needs: [meta, assemble, verify, protocol]
-    if: "!cancelled() && needs.verify.result == 'success' && needs.protocol.result == 'success' && inputs.publish && github.ref == 'refs/heads/main'"
+    if: false
     runs-on: ubuntu-24.04-arm
     concurrency:
       group: release-${{ needs.meta.outputs.version }}
