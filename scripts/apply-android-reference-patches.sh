@@ -20,7 +20,7 @@ python3 - "$PATCH_SCRIPT" "$REFERENCE/android/patches" "$WINE_DIR" "$REPORT" <<'
 import pathlib, re, subprocess, sys
 
 script, patch_dir, wine_dir, report_path = map(pathlib.Path, sys.argv[1:])
-names = re.findall(r'"([^"]+\\.patch)"', script.read_text(encoding="utf-8"))
+names = re.findall(r'"([^"]+\.patch)"', script.read_text(encoding="utf-8"))
 if not names:
     raise SystemExit("No Android patch list found")
 
