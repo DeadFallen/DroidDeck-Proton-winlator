@@ -1,0 +1,22 @@
+name: Build Linux ARM64 prefix helper (internal, NOT Android)
+
+on:
+  push:
+    branches: [winlator-11-14.8]
+    paths:
+      - ".github/workflows/build-linux-prefix-reference.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build-prefix-helper:
+    uses: ./.github/workflows/build-aarch64.yml
+    with:
+      package_linux_layout_test: false
+      publish: false
+      prerelease: false
+      compare_with: ""
+    secrets: inherit
