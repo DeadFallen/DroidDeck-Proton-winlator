@@ -92,8 +92,8 @@ server_inproc_text = server_inproc_text.replace("reply->fsync_shm_idx", "reply->
 server_inproc.write_text(server_inproc_text, encoding="utf-8")
 
 server_thread_text = server_thread.read_text(encoding="utf-8")
-old_alert_reply = "    else if (do_fsync()) reply->fsync_shm_idx = fd;\n"
-new_alert_reply = """    else if (do_fsync())
+old_alert_reply = "    if (do_fsync()) reply->fsync_shm_idx = fd;\n"
+new_alert_reply = """    if (do_fsync())
     {
         reply->sync_shm_idx = fd;
 #ifdef __ANDROID__
