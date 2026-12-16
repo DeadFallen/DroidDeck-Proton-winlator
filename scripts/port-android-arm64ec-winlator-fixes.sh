@@ -20,10 +20,11 @@ pulse = root / "dlls/winepulse.drv/pulse.c"
 keyboard = root / "dlls/winex11.drv/keyboard.c"
 x11drv_h = root / "dlls/winex11.drv/x11drv.h"
 x11drv_main = root / "dlls/winex11.drv/x11drv_main.c"
+virtual = root / "dlls/ntdll/unix/virtual.c"
 signal = root / "dlls/ntdll/unix/signal_arm64.c"
 thread = root / "dlls/ntdll/unix/thread.c"
 
-for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, signal, thread):
+for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread):
     if not path.is_file():
         raise SystemExit(f"missing expected Wine source file: {path}")
 
@@ -210,6 +211,93 @@ elif "Failed to create PulseAudio timer event" not in pulse_text:
     raise SystemExit("could not safely add WinePulse timer-event failure handling")
 pulse.write_text(pulse_text, encoding="utf-8")
 
+# Android's usable user virtual-address range is smaller than the generic
+# Linux 64-bit limit, and userfaultfd write-watch is not available to apps.
+virtual_text = virtual.read_text(encoding="utf-8")
+old_va_limits = """#ifdef _WIN64
+static void *address_space_limit = (void *)0x7fffffff0000;  /* top of the total available address space */
+static void *user_space_limit    = (void *)0x7fffffff0000;  /* top of the user address space */
+static void *working_set_limit   = (void *)0x7fffffff0000;  /* top of the current working set */
+#else
+"""
+new_va_limits = """#ifdef _WIN64
+#ifdef __ANDROID__
+static void *address_space_limit = (void *)0x7fffff0000;    /* Android user VA limit */
+static void *user_space_limit    = (void *)0x7fffff0000;
+static void *working_set_limit   = (void *)0x7fffff0000;
+#else
+static void *address_space_limit = (void *)0x7fffffff0000;  /* top of the total available address space */
+static void *user_space_limit    = (void *)0x7fffffff0000;  /* top of the user address space */
+static void *working_set_limit   = (void *)0x7fffffff0000;  /* top of the current working set */
+#endif
+#else
+"""
+if old_va_limits in virtual_text:
+    virtual_text = virtual_text.replace(old_va_limits, new_va_limits, 1)
+elif "0x7fffff0000" not in virtual_text:
+    raise SystemExit("could not safely apply Android virtual-address limits")
+
+old_writewatch_init = """static void kernel_writewatch_init(void)
+{
+    struct uffdio_api uffdio_api;
+
+    uffd_fd = syscall( __NR_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY );
+    if (uffd_fd == -1) return;
+
+    uffdio_api.api = UFFD_API;
+    uffdio_api.features = UFFD_FEATURE_WP_ASYNC | UFFD_FEATURE_WP_UNPOPULATED;
+    if (ioctl( uffd_fd, UFFDIO_API, &uffdio_api ) || uffdio_api.api != UFFD_API)
+    {
+        close( uffd_fd );
+        return;
+    }
+    pagemap_fd = open( "/proc/self/pagemap", O_CLOEXEC | O_RDONLY );
+    if (pagemap_fd == -1)
+    {
+        ERR( "Error opening /proc/self/pagemap.\\n" );
+        close( uffd_fd );
+        return;
+    }
+    use_kernel_writewatch = 1;
+    TRACE( "Using kernel write watches.\\n" );
+}
+"""
+new_writewatch_init = """static void kernel_writewatch_init(void)
+{
+#ifdef __ANDROID__
+    TRACE( "Kernel writewatches are not supported on Android.\\n" );
+    use_kernel_writewatch = 0;
+#else
+    struct uffdio_api uffdio_api;
+
+    uffd_fd = syscall( __NR_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY );
+    if (uffd_fd == -1) return;
+
+    uffdio_api.api = UFFD_API;
+    uffdio_api.features = UFFD_FEATURE_WP_ASYNC | UFFD_FEATURE_WP_UNPOPULATED;
+    if (ioctl( uffd_fd, UFFDIO_API, &uffdio_api ) || uffdio_api.api != UFFD_API)
+    {
+        close( uffd_fd );
+        return;
+    }
+    pagemap_fd = open( "/proc/self/pagemap", O_CLOEXEC | O_RDONLY );
+    if (pagemap_fd == -1)
+    {
+        ERR( "Error opening /proc/self/pagemap.\\n" );
+        close( uffd_fd );
+        return;
+    }
+    use_kernel_writewatch = 1;
+    TRACE( "Using kernel write watches.\\n" );
+#endif
+}
+"""
+if old_writewatch_init in virtual_text:
+    virtual_text = virtual_text.replace(old_writewatch_init, new_writewatch_init, 1)
+elif "Kernel writewatches are not supported on Android" not in virtual_text:
+    raise SystemExit("could not safely disable Android userfaultfd write-watch")
+virtual.write_text(virtual_text, encoding="utf-8")
+
 # Winlator's Android X server may not expose XKB. Cache the core keyboard
 # mapping and use XGetKeyboardMapping rather than the XKB extension.
 keyboard_text = keyboard.read_text(encoding="utf-8")
@@ -337,6 +425,7 @@ required = {
     "Android WinePulse Bionic adaptations": "#ifndef __ANDROID__" in pulse_text and "Failed to create PulseAudio timer event" in pulse_text,
     "X11 keyboard does not require XKB": "XkbKeycodeToKeysym" not in keyboard_text and "keycode_to_keysym" in keyboard_text,
     "Android window atom is registered": "XATOM__NET_WM_HWND" in h_text and '"_NET_WM_HWND"' in main_text,
+    "Android virtual-address and writewatch limits": "0x7fffff0000" in virtual_text and "Kernel writewatches are not supported on Android" in virtual_text,
     "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
     "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
 }
@@ -355,5 +444,5 @@ print("- glibc-only M_PERTURB calls are guarded for Bionic")
 print("- ARM64 CPSR/PSTATE user-mask protections are present in pinned Wine")
 print("- Android FSYNC thread handle, ESYNC marker and DRM syncobj handoff are ported")
 print("- Android shared-memory temp path pointers use const-correct types")
-print("- WinePulse, core-X11 keyboard mapping and Android window atom are ported")
+print("- WinePulse, core-X11 keyboard mapping, Android window atom and VA/writewatch limits are ported")
 PY
