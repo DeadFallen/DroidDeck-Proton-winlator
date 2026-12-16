@@ -11,7 +11,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: write
 
 jobs:
   package-test:
@@ -20,3 +21,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run WCP packaging self-test
         run: bash tests/test-package-winlator-wcp.sh
+
+  # Internal helper only: create a default ARM64EC prefix using the matching
+  # Linux ARM64 host Wine. The resulting Linux runtime is never packaged or
+  # published as the Android component.
+  linux-prefix-helper:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[build-linux-prefix-helper]')
+    uses: ./.github/workflows/build-aarch64.yml
+    with:
+      package_linux_layout_test: false
+      publish: false
+      prerelease: false
+      compare_with: ""
+    secrets: inherit
