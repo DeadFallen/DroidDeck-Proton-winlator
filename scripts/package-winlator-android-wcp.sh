@@ -48,7 +48,7 @@ if [[ "${WCP_SKIP_ELF_CHECK:-0}" != "1" ]]; then
   done
   while IFS= read -r -d '' elf; do
     if file -b "$elf" | grep -q "ELF"; then
-      if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
+      if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
         echo "Non-Bionic or Termux absolute dependency found in $elf" >&2
         exit 1
       fi
