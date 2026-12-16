@@ -67,7 +67,7 @@ while IFS= read -r -d '' link; do
   esac
 done < <(find "$WORK/.wine" -type l -print0)
 
-if find "$WORK/.wine" -type l -exec sh -c 'case "$(readlink "$1")" in *lib/wine*|*/compiled-files-aarch64/*|/home/runner/*|/data/data/com.termux/*) exit 0;; esac; exit 1' sh {} \; | grep -q .; then
+if find "$WORK/.wine" -type l -printf '%l\\n' | grep -Eq 'lib/wine|compiled-files-aarch64|/home/runner/|/data/data/com\\.termux/'; then
   echo "Build-tree symlinks remain in the Wine prefix" >&2
   exit 1
 fi
