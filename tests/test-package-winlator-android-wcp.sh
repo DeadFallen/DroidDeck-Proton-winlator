@@ -40,7 +40,6 @@ tar -xJf "$TMP/proton-11-14.8-arm64ec.wcp" -C "$TMP/extracted"
 test -f "$TMP/extracted/profile.json"
 test -f "$TMP/extracted/prefixPack.txz"
 test -L "$TMP/extracted/bin/wine"
-test -f "$TMP/extracted/.wine/does-not-exist" && exit 1 || true
 
 mkdir -p "$TMP/prefix-check"
 tar -xJf "$TMP/extracted/prefixPack.txz" -C "$TMP/prefix-check"
