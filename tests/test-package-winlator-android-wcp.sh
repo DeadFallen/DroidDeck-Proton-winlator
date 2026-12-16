@@ -32,8 +32,11 @@ touch "$PREFIX/system.reg" "$PREFIX/user.reg"
 ln -s ../../../../lib/wine/aarch64-windows/ntdll.dll "$PREFIX/drive_c/windows/system32/ntdll.dll"
 ln -s ../../../../lib/wine/i386-windows/ntdll.dll "$PREFIX/drive_c/windows/syswow64/ntdll.dll"
 
+printf "android-source=11-14.8\\n" > "$TMP/android-build-info.txt"
+printf "prefix-source=11-14.8\\n" > "$TMP/prefix-build-info.txt"
 WCP_SKIP_ELF_CHECK=1 bash "$ROOT/scripts/package-winlator-android-wcp.sh" \
-  "$ANDROID" "$PREFIX" "$TMP/proton-11-14.8-arm64ec.wcp"
+  "$ANDROID" "$PREFIX" "$TMP/proton-11-14.8-arm64ec.wcp" \
+  "$TMP/android-build-info.txt" "$TMP/prefix-build-info.txt"
 
 mkdir -p "$TMP/extracted"
 tar -xJf "$TMP/proton-11-14.8-arm64ec.wcp" -C "$TMP/extracted"
@@ -53,8 +56,12 @@ import json, sys
 p=json.load(open(sys.argv[1], encoding="utf-8"))
 assert p["type"] == "Proton"
 assert p["versionName"] == "11-14.8-arm64ec"
+assert p["versionCode"] == 111408
 assert p["wine"]["binPath"] == "bin"
 assert p["wine"]["libPath"] == "lib"
 assert p["wine"]["prefixPack"] == "prefixPack.txz"
+info=json.load(open(sys.argv[1].replace("profile.json", "build-info.json"), encoding="utf-8"))
+assert "android_build_info" in info and "android-source=11-14.8" in info["android_build_info"]
+assert "linux_prefix_build_info" in info and "prefix-source=11-14.8" in info["linux_prefix_build_info"]
 print("Android Winlator WCP synthetic self-test passed")
 PY
