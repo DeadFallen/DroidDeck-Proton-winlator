@@ -213,12 +213,12 @@ pulse.write_text(pulse_text, encoding="utf-8")
 # Winlator's Android X server may not expose XKB. Cache the core keyboard
 # mapping and use XGetKeyboardMapping rather than the XKB extension.
 keyboard_text = keyboard.read_text(encoding="utf-8")
-keyboard_text = keyboard_text.replace("#include <X11/XKBlib.h>\\n", "")
+keyboard_text = keyboard_text.replace("#include <X11/XKBlib.h>\n", "")
 if "static KeySym *key_mapping;" not in keyboard_text:
-    old_decl = "static int min_keycode, max_keycode, keysyms_per_keycode;\\n"
+    old_decl = "static int min_keycode, max_keycode, keysyms_per_keycode;\n"
     if old_decl not in keyboard_text:
         raise SystemExit("could not locate X11 keyboard mapping declarations")
-    keyboard_text = keyboard_text.replace(old_decl, old_decl + "static KeySym *key_mapping;\\n", 1)
+    keyboard_text = keyboard_text.replace(old_decl, old_decl + "static KeySym *key_mapping;\n", 1)
 helper = """static inline KeySym keycode_to_keysym( Display *display, KeyCode keycode, int index )
 {
     return key_mapping[(keycode - min_keycode) * keysyms_per_keycode + index];
@@ -248,7 +248,7 @@ keyboard_text = keyboard_text.replace(
     "keycode_to_keysym( display, keycode, index )"
 )
 
-old_mapping = "    XFree( XGetKeyboardMapping( display, min_keycode, max_keycode + 1 - min_keycode, &keysyms_per_keycode ) );\\n"
+old_mapping = "    XFree( XGetKeyboardMapping( display, min_keycode, max_keycode + 1 - min_keycode, &keysyms_per_keycode ) );\n"
 new_mapping = """    if (key_mapping) XFree( key_mapping );
     key_mapping = XGetKeyboardMapping( display, min_keycode, max_keycode + 1 - min_keycode, &keysyms_per_keycode );
 """
@@ -279,8 +279,8 @@ keyboard.write_text(keyboard_text, encoding="utf-8")
 
 # The Android window bridge consumes _NET_WM_HWND; keep the atom enum and
 # atom-name table in lockstep with the already-applied window.c patch.
-enum_anchor = "    XATOM_text_uri_list,\\n"
-enum_add = enum_anchor + "#ifdef __ANDROID__\\n    XATOM__NET_WM_HWND,\\n#endif\\n"
+enum_anchor = "    XATOM_text_uri_list,\n"
+enum_add = enum_anchor + "#ifdef __ANDROID__\n    XATOM__NET_WM_HWND,\n#endif\n"
 h_text = x11drv_h.read_text(encoding="utf-8")
 if "XATOM__NET_WM_HWND" not in h_text:
     if enum_anchor not in h_text:
@@ -288,8 +288,8 @@ if "XATOM__NET_WM_HWND" not in h_text:
     h_text = h_text.replace(enum_anchor, enum_add, 1)
 x11drv_h.write_text(h_text, encoding="utf-8")
 
-name_anchor = '    "text/uri-list",\\n'
-name_add = name_anchor + '#ifdef __ANDROID__\\n    "_NET_WM_HWND",\\n#endif\\n'
+name_anchor = '    "text/uri-list",\n'
+name_add = name_anchor + '#ifdef __ANDROID__\n    "_NET_WM_HWND",\n#endif\n'
 main_text = x11drv_main.read_text(encoding="utf-8")
 if '"_NET_WM_HWND"' not in main_text:
     if name_anchor not in main_text:
