@@ -182,7 +182,8 @@ required = {
     "unix_private.h CPSR user mask": "static const ULONG cpsr_user_mask = 0xf620fc30;" in private_text,
     "Android FSYNC per-thread DRM handle": "unsigned int              fsync_apc_drm_handle;" in private_text,
     "ESYNC client/server marker aligned": "#define ESYNC_USED_BY_SERVER 0x7eadeeef" in protocol_text,
-    "Winlator FSYNC protocol field and DRM handoff": "reply->sync_shm_idx" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_inproc_text and "fsync_import_drm_fd( syncobj_fd )" in ntdll_sync_text,
+    "Winlator FSYNC protocol field and DRM handoff": "reply->sync_shm_idx" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_thread_text and "fsync_import_drm_fd( syncobj_fd )" in ntdll_sync_text,
+    "No stale FSYNC protocol field names": all("fsync_shm_idx" not in p.read_text(encoding="utf-8") for p in (server_inproc, server_thread, ntdll_sync, root / "dlls/ntdll/unix/fsync.c")),
     "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
     "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
 }
