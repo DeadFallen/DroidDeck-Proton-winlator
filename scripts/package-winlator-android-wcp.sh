@@ -40,6 +40,20 @@ if [[ "${WCP_SKIP_ELF_CHECK:-0}" != "1" ]]; then
     exit 1
   }
   readelf -h "$ANDROID_TREE/bin/wine" | grep -q "AArch64"
+  for unix_arch in x86_64-unix i386-unix; do
+    [[ ! -e "$ANDROID_TREE/lib/wine/$unix_arch" ]] || {
+      echo "Desktop Linux/32-bit Unix runtime leaked into Android WCP: $unix_arch" >&2
+      exit 1
+    }
+  done
+  while IFS= read -r -d '' elf; do
+    if file -b "$elf" | grep -q "ELF"; then
+      if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
+        echo "Non-Bionic or Termux absolute dependency found in $elf" >&2
+        exit 1
+      fi
+    fi
+  done < <(find "$ANDROID_TREE/bin" "$ANDROID_TREE/lib/wine/aarch64-unix" -type f -print0)
   if readelf -d "$ANDROID_TREE/bin/wine" | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
     echo "Linux/glibc or Termux absolute dependency path found in Wine loader" >&2
     exit 1
