@@ -13,10 +13,13 @@ loader = root / "dlls/ntdll/unix/loader.c"
 private = root / "dlls/ntdll/unix/unix_private.h"
 protocol = root / "server/protocol.def"
 shm_utils = root / "android/shm_utils/shm_utils.h"
+server_inproc = root / "server/inproc_sync.c"
+server_thread = root / "server/thread.c"
+ntdll_sync = root / "dlls/ntdll/unix/sync.c"
 signal = root / "dlls/ntdll/unix/signal_arm64.c"
 thread = root / "dlls/ntdll/unix/thread.c"
 
-for path in (loader, private, protocol, shm_utils, signal, thread):
+for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, signal, thread):
     if not path.is_file():
         raise SystemExit(f"missing expected Wine source file: {path}")
 
@@ -60,6 +63,90 @@ if old_field in private_text:
 elif "unsigned int              fsync_apc_drm_handle;" not in private_text:
     raise SystemExit("could not safely add Android FSYNC DRM handle to ntdll_thread_data")
 
+# The Android protocol patch renames fsync_shm_idx to sync_shm_idx.
+# The pinned Proton tree already has modern ESYNC handling; only adapt the
+# shared field name and the Android DRM-syncobj FD handoff for FSYNC.
+server_inproc_text = server_inproc.read_text(encoding="utf-8")
+old_fsync_reply = "    else if (do_fsync()) reply->fsync_shm_idx = fsync_grab_shm_idx( fd );\n"
+new_fsync_reply = """    else if (do_fsync())
+    {
+#ifdef __ANDROID__
+        int syncobj_fd;
+        if ((syncobj_fd = fsync_drm_export_fd( fd )) < 0) set_error( STATUS_NOT_SUPPORTED );
+        else
+        {
+            reply->sync_shm_idx = fsync_grab_shm_idx( fd );
+            send_client_fd( current->process, syncobj_fd, req->handle );
+            close( syncobj_fd );
+        }
+#else
+        reply->sync_shm_idx = fsync_grab_shm_idx( fd );
+#endif
+    }
+"""
+if old_fsync_reply in server_inproc_text:
+    server_inproc_text = server_inproc_text.replace(old_fsync_reply, new_fsync_reply, 1)
+elif "fsync_drm_export_fd( fd )" not in server_inproc_text:
+    raise SystemExit("could not safely port Android FSYNC syncobj export in server/inproc_sync.c")
+server_inproc_text = server_inproc_text.replace("reply->fsync_shm_idx", "reply->sync_shm_idx")
+server_inproc.write_text(server_inproc_text, encoding="utf-8")
+
+server_thread_text = server_thread.read_text(encoding="utf-8")
+old_alert_reply = "    else if (do_fsync()) reply->fsync_shm_idx = fd;\n"
+new_alert_reply = """    else if (do_fsync())
+    {
+        reply->sync_shm_idx = fd;
+#ifdef __ANDROID__
+        {
+            int syncobj_fd;
+            reply->handle = get_thread_id( current ) | 1;
+            if ((syncobj_fd = fsync_drm_export_fd( fd )) < 0) set_error( STATUS_NOT_SUPPORTED );
+            else
+            {
+                send_client_fd( current->process, syncobj_fd, reply->handle );
+                close( syncobj_fd );
+            }
+        }
+#endif
+    }
+"""
+if old_alert_reply in server_thread_text:
+    server_thread_text = server_thread_text.replace(old_alert_reply, new_alert_reply, 1)
+elif "fsync_drm_export_fd( fd )" not in server_thread_text:
+    raise SystemExit("could not safely port Android FSYNC APC-alert syncobj export")
+server_thread_text = server_thread_text.replace("reply->fsync_shm_idx", "reply->sync_shm_idx")
+server_thread.write_text(server_thread_text, encoding="utf-8")
+
+ntdll_sync_text = ntdll_sync.read_text(encoding="utf-8")
+ntdll_sync_text = ntdll_sync_text.replace("reply->fsync_shm_idx", "reply->sync_shm_idx")
+old_alert_client = """                if (do_fsync()) fd = reply->sync_shm_idx;
+                else
+"""
+new_alert_client = """                if (do_fsync())
+                {
+                    data->alert_fd = fd = reply->sync_shm_idx;
+#ifdef __ANDROID__
+                    {
+                        int syncobj_fd = wine_server_receive_fd( &token );
+                        assert( token == reply->handle );
+                        if (syncobj_fd < 0 || !(data->fsync_apc_drm_handle = fsync_import_drm_fd( syncobj_fd )))
+                        {
+                            if (syncobj_fd >= 0) close( syncobj_fd );
+                            ERR( "Failed to import fsync APC DRM syncobj.\\n" );
+                            abort();
+                        }
+                        close( syncobj_fd );
+                    }
+#endif
+                }
+                else
+"""
+if old_alert_client in ntdll_sync_text:
+    ntdll_sync_text = ntdll_sync_text.replace(old_alert_client, new_alert_client, 1)
+elif "fsync_import_drm_fd( syncobj_fd )" not in ntdll_sync_text:
+    raise SystemExit("could not safely port Android FSYNC APC-alert syncobj import")
+ntdll_sync.write_text(ntdll_sync_text, encoding="utf-8")
+
 # The older Android reference patch has an ESYNC marker from Wine 11.0.
 # DroidDeck Proton 11.14 uses 0x7eadeeef in ntdll; keep the server protocol
 # marker identical or the in-process ESYNC handshake will not match.
@@ -95,6 +182,7 @@ required = {
     "unix_private.h CPSR user mask": "static const ULONG cpsr_user_mask = 0xf620fc30;" in private_text,
     "Android FSYNC per-thread DRM handle": "unsigned int              fsync_apc_drm_handle;" in private_text,
     "ESYNC client/server marker aligned": "#define ESYNC_USED_BY_SERVER 0x7eadeeef" in protocol_text,
+    "Winlator FSYNC protocol field and DRM handoff": "reply->sync_shm_idx" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_inproc_text and "fsync_import_drm_fd( syncobj_fd )" in ntdll_sync_text,
     "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
     "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
 }
@@ -111,6 +199,6 @@ print("Applied/verified Winlator Android fixes:")
 print("- ARM64EC AMD64 builtins resolve from aarch64-windows on AArch64")
 print("- glibc-only M_PERTURB calls are guarded for Bionic")
 print("- ARM64 CPSR/PSTATE user-mask protections are present in pinned Wine")
-print("- Android FSYNC thread handle and ESYNC server marker are ported")
+print("- Android FSYNC thread handle, ESYNC marker and DRM syncobj handoff are ported")
 print("- Android shared-memory temp path pointers use const-correct types")
 PY
