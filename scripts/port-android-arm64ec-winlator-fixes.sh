@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+WINE="$ROOT/wine"
+
+python3 - "$WINE" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+loader = root / "dlls/ntdll/unix/loader.c"
+private = root / "dlls/ntdll/unix/unix_private.h"
+signal = root / "dlls/ntdll/unix/signal_arm64.c"
+thread = root / "dlls/ntdll/unix/thread.c"
+
+for path in (loader, private, signal, thread):
+    if not path.is_file():
+        raise SystemExit(f"missing expected Wine source file: {path}")
+
+text = loader.read_text(encoding="utf-8")
+old_arch = '    case IMAGE_FILE_MACHINE_AMD64: return "/x86_64-windows";'
+new_arch = '''    case IMAGE_FILE_MACHINE_AMD64:
+#ifdef __aarch64__
+        /* Winlator ARM64EC stores the 64-bit Windows builtins in aarch64-windows. */
+        return "/aarch64-windows";
+#else
+        return "/x86_64-windows";
+#endif'''
+if old_arch in text:
+    text = text.replace(old_arch, new_arch, 1)
+elif new_arch not in text:
+    raise SystemExit("could not safely adapt get_pe_dir() for Winlator ARM64EC")
+
+for value in ("0xff", "0"):
+    old = f"    mallopt( M_PERTURB, {value} );"
+    new = f"#ifdef M_PERTURB\n{old}\n#endif"
+    if old in text:
+        if text.count(old) != 1:
+            raise SystemExit(f"unexpected number of mallopt(M_PERTURB, {value}) calls")
+        text = text.replace(old, new, 1)
+    elif new not in text:
+        raise SystemExit(f"could not safely guard mallopt(M_PERTURB, {value})")
+
+loader.write_text(text, encoding="utf-8")
+
+# These Android ARM64 context protections are already present in the pinned
+# Proton Wine source. Fail closed if a future Wine pin drops them.
+private_text = private.read_text(encoding="utf-8")
+signal_text = signal.read_text(encoding="utf-8")
+thread_text = thread.read_text(encoding="utf-8")
+required = {
+    "unix_private.h CPSR user mask": "static const ULONG cpsr_user_mask = 0xf620fc30;" in private_text,
+    "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
+    "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
+}
+missing = [name for name, present in required.items() if not present]
+if missing:
+    raise SystemExit("Required Android ARM64 protections are absent: " + ", ".join(missing))
+
+if 'case IMAGE_FILE_MACHINE_AMD64:\n#ifdef __aarch64__' not in text:
+    raise SystemExit("Winlator ARM64EC PE directory adaptation did not persist")
+if text.count("#ifdef M_PERTURB") < 2:
+    raise SystemExit("Android M_PERTURB guards did not persist")
+
+print("Applied/verified Winlator Android fixes:")
+print("- ARM64EC AMD64 builtins resolve from aarch64-windows on AArch64")
+print("- glibc-only M_PERTURB calls are guarded for Bionic")
+print("- ARM64 CPSR/PSTATE user-mask protections are present in pinned Wine")
+PY
