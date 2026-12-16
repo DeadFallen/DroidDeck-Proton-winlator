@@ -118,11 +118,11 @@ jobs:
           test "$(readlink -f "$OUT/bin/wine")" = "$(readlink -f "$OUT/lib/wine/aarch64-unix/wine")"
           test "$(readlink -f "$OUT/bin/wineserver")" = "$(readlink -f "$OUT/lib/wine/aarch64-unix/wineserver")"
 
-          INTERP="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \\(.*\\)]/\\1/p')"
+          INTERP="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
           echo "Android ELF interpreter: $INTERP"
           test "$INTERP" = "/system/bin/linker64"
           readelf -h "$OUT/bin/wine" | grep -q "AArch64"
-          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64'; then
+          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64'; then
             echo "glibc dependency found in Android Wine loader" >&2
             exit 1
           fi
