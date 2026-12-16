@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/android-arm64ec-configure.yml"
       - "scripts/apply-android-reference-patches.sh"
+      - "scripts/port-android-arm64ec-winlator-fixes.sh"
       - "docs/android-arm64ec-port-audit.md"
   workflow_dispatch:
 
@@ -79,6 +80,9 @@ jobs:
           bash scripts/apply-android-reference-patches.sh
           cp -a android-reference/build-scripts wine/
           cp -a android-reference/android wine/
+
+      - name: Port Winlator-specific Android ARM64EC fixes
+        run: bash scripts/port-android-arm64ec-winlator-fixes.sh
 
       - name: Generate Wine build system
         working-directory: wine
