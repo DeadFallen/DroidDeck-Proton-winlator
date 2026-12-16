@@ -16,10 +16,14 @@ shm_utils = root / "android/shm_utils/shm_utils.h"
 server_inproc = root / "server/inproc_sync.c"
 server_thread = root / "server/thread.c"
 ntdll_sync = root / "dlls/ntdll/unix/sync.c"
+pulse = root / "dlls/winepulse.drv/pulse.c"
+keyboard = root / "dlls/winex11.drv/keyboard.c"
+x11drv_h = root / "dlls/winex11.drv/x11drv.h"
+x11drv_main = root / "dlls/winex11.drv/x11drv_main.c"
 signal = root / "dlls/ntdll/unix/signal_arm64.c"
 thread = root / "dlls/ntdll/unix/thread.c"
 
-for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, signal, thread):
+for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, signal, thread):
     if not path.is_file():
         raise SystemExit(f"missing expected Wine source file: {path}")
 
@@ -147,6 +151,152 @@ elif "fsync_import_drm_fd( syncobj_fd )" not in ntdll_sync_text:
     raise SystemExit("could not safely port Android FSYNC APC-alert syncobj import")
 ntdll_sync.write_text(ntdll_sync_text, encoding="utf-8")
 
+# Bionic does not implement the robust/priority-inheritance mutex behavior
+# used by WinePulse's Linux path. Keep the ordinary mutex fallback on Android.
+pulse_text = pulse.read_text(encoding="utf-8")
+old_mutex_attrs = """    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_setprotocol(&attr, PTHREAD_PRIO_INHERIT);
+    pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST);
+"""
+new_mutex_attrs = """    pthread_mutexattr_init(&attr);
+#ifndef __ANDROID__
+    pthread_mutexattr_setprotocol(&attr, PTHREAD_PRIO_INHERIT);
+    pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST);
+#endif
+"""
+if old_mutex_attrs in pulse_text:
+    pulse_text = pulse_text.replace(old_mutex_attrs, new_mutex_attrs, 1)
+elif new_mutex_attrs not in pulse_text:
+    raise SystemExit("could not safely port Android WinePulse mutex attributes")
+
+old_pulse_loop = """    pthread_cleanup_push(pulse_main_loop_thread_cleanup, NULL);
+    pa_mainloop_run(pulse_ml, &ret);
+    pthread_cleanup_pop(0);
+"""
+new_pulse_loop = """#ifdef __ANDROID__
+    pa_mainloop_run(pulse_ml, &ret);
+#else
+    pthread_cleanup_push(pulse_main_loop_thread_cleanup, NULL);
+    pa_mainloop_run(pulse_ml, &ret);
+    pthread_cleanup_pop(0);
+#endif
+"""
+if old_pulse_loop in pulse_text:
+    pulse_text = pulse_text.replace(old_pulse_loop, new_pulse_loop, 1)
+elif new_pulse_loop not in pulse_text:
+    raise SystemExit("could not safely port Android WinePulse main loop")
+
+old_period_event = """    period->time_event = pa_context_rttime_new(pulse_ctx, period->timer_last_time,
+            pa_streams_timer_cb, period);
+    api = pa_mainloop_get_api(pulse_ml);
+"""
+new_period_event = """    period->time_event = pa_context_rttime_new(pulse_ctx, period->timer_last_time,
+            pa_streams_timer_cb, period);
+    if (!period->time_event)
+    {
+        WARN("Failed to create PulseAudio timer event; disabling period callbacks for this stream\\n");
+        list_remove(&stream->period_entry);
+        list_remove(&period->entry);
+        stream->period = NULL;
+        free(period->device);
+        free(period);
+        return;
+    }
+    api = pa_mainloop_get_api(pulse_ml);
+"""
+if old_period_event in pulse_text:
+    pulse_text = pulse_text.replace(old_period_event, new_period_event, 1)
+elif "Failed to create PulseAudio timer event" not in pulse_text:
+    raise SystemExit("could not safely add WinePulse timer-event failure handling")
+pulse.write_text(pulse_text, encoding="utf-8")
+
+# Winlator's Android X server may not expose XKB. Cache the core keyboard
+# mapping and use XGetKeyboardMapping rather than the XKB extension.
+keyboard_text = keyboard.read_text(encoding="utf-8")
+keyboard_text = keyboard_text.replace("#include <X11/XKBlib.h>\\n", "")
+if "static KeySym *key_mapping;" not in keyboard_text:
+    old_decl = "static int min_keycode, max_keycode, keysyms_per_keycode;\\n"
+    if old_decl not in keyboard_text:
+        raise SystemExit("could not locate X11 keyboard mapping declarations")
+    keyboard_text = keyboard_text.replace(old_decl, old_decl + "static KeySym *key_mapping;\\n", 1)
+helper = """static inline KeySym keycode_to_keysym( Display *display, KeyCode keycode, int index )
+{
+    return key_mapping[(keycode - min_keycode) * keysyms_per_keycode + index];
+}
+
+"""
+if "static inline KeySym keycode_to_keysym" not in keyboard_text:
+    anchor = "static WORD EVENT_event_to_vkey( XIC xic, XKeyEvent *e)"
+    if anchor not in keyboard_text:
+        raise SystemExit("could not locate X11 keyboard event helper insertion point")
+    keyboard_text = keyboard_text.replace(anchor, helper + anchor, 1)
+
+keyboard_text = keyboard_text.replace(
+    "XkbKeycodeToKeysym( display, keyc, 0, i )",
+    "keycode_to_keysym( display, keyc, i )"
+)
+keyboard_text = keyboard_text.replace(
+    "XkbKeycodeToKeysym( display, *kcp, 0, k )",
+    "keycode_to_keysym( display, *kcp, k )"
+)
+keyboard_text = keyboard_text.replace(
+    "XkbKeycodeToKeysym( display, keyc, 0, 0 )",
+    "keycode_to_keysym( display, keyc, 0 )"
+)
+keyboard_text = keyboard_text.replace(
+    "XkbKeycodeToKeysym( display, keycode, 0, index )",
+    "keycode_to_keysym( display, keycode, index )"
+)
+
+old_mapping = "    XFree( XGetKeyboardMapping( display, min_keycode, max_keycode + 1 - min_keycode, &keysyms_per_keycode ) );\\n"
+new_mapping = """    if (key_mapping) XFree( key_mapping );
+    key_mapping = XGetKeyboardMapping( display, min_keycode, max_keycode + 1 - min_keycode, &keysyms_per_keycode );
+"""
+if old_mapping in keyboard_text:
+    keyboard_text = keyboard_text.replace(old_mapping, new_mapping, 1)
+elif "key_mapping = XGetKeyboardMapping" not in keyboard_text:
+    raise SystemExit("could not safely retain the X11 core keyboard mapping")
+
+old_xkb_trace = """        if (TRACE_ON(keyboard))
+        {
+            char buf[32];
+            WCHAR bufW[32];
+            int len, lenW;
+            KeySym orig_keysym = keysym;
+            len = XkbTranslateKeySym(display, &keysym, 0, buf, sizeof(buf), NULL);
+            lenW = ntdll_umbstowcs(buf, len, bufW, ARRAY_SIZE(bufW));
+            if (lenW < ARRAY_SIZE(bufW))
+                bufW[lenW] = 0;
+            TRACE("keycode %u, index %d, orig_keysym 0x%04lx, keysym 0x%04lx, buf %s, bufW %s\\n",
+                    keyc, i, orig_keysym, keysym, debugstr_a(buf), debugstr_w(bufW));
+        }
+"""
+if old_xkb_trace in keyboard_text:
+    keyboard_text = keyboard_text.replace(old_xkb_trace, "", 1)
+if "XkbKeycodeToKeysym" in keyboard_text or "XkbTranslateKeySym" in keyboard_text:
+    raise SystemExit("XKB extension calls remain in Android keyboard port")
+keyboard.write_text(keyboard_text, encoding="utf-8")
+
+# The Android window bridge consumes _NET_WM_HWND; keep the atom enum and
+# atom-name table in lockstep with the already-applied window.c patch.
+enum_anchor = "    XATOM_text_uri_list,\\n"
+enum_add = enum_anchor + "#ifdef __ANDROID__\\n    XATOM__NET_WM_HWND,\\n#endif\\n"
+h_text = x11drv_h.read_text(encoding="utf-8")
+if "XATOM__NET_WM_HWND" not in h_text:
+    if enum_anchor not in h_text:
+        raise SystemExit("could not locate X11 atom enum insertion point")
+    h_text = h_text.replace(enum_anchor, enum_add, 1)
+x11drv_h.write_text(h_text, encoding="utf-8")
+
+name_anchor = '    "text/uri-list",\\n'
+name_add = name_anchor + '#ifdef __ANDROID__\\n    "_NET_WM_HWND",\\n#endif\\n'
+main_text = x11drv_main.read_text(encoding="utf-8")
+if '"_NET_WM_HWND"' not in main_text:
+    if name_anchor not in main_text:
+        raise SystemExit("could not locate X11 atom-name insertion point")
+    main_text = main_text.replace(name_anchor, name_add, 1)
+x11drv_main.write_text(main_text, encoding="utf-8")
+
 # The older Android reference patch has an ESYNC marker from Wine 11.0.
 # DroidDeck Proton 11.14 uses 0x7eadeeef in ntdll; keep the server protocol
 # marker identical or the in-process ESYNC handshake will not match.
@@ -184,6 +334,9 @@ required = {
     "ESYNC client/server marker aligned": "#define ESYNC_USED_BY_SERVER 0x7eadeeef" in protocol_text,
     "Winlator FSYNC protocol field and DRM handoff": "reply->sync_shm_idx" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_thread_text and "fsync_import_drm_fd( syncobj_fd )" in ntdll_sync_text,
     "No stale FSYNC protocol field names": all("fsync_shm_idx" not in p.read_text(encoding="utf-8") for p in (server_inproc, server_thread, ntdll_sync, root / "dlls/ntdll/unix/fsync.c")),
+    "Android WinePulse Bionic adaptations": "#ifndef __ANDROID__" in pulse_text and "Failed to create PulseAudio timer event" in pulse_text,
+    "X11 keyboard does not require XKB": "XkbKeycodeToKeysym" not in keyboard_text and "keycode_to_keysym" in keyboard_text,
+    "Android window atom is registered": "XATOM__NET_WM_HWND" in h_text and '"_NET_WM_HWND"' in main_text,
     "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
     "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
 }
@@ -202,4 +355,5 @@ print("- glibc-only M_PERTURB calls are guarded for Bionic")
 print("- ARM64 CPSR/PSTATE user-mask protections are present in pinned Wine")
 print("- Android FSYNC thread handle, ESYNC marker and DRM syncobj handoff are ported")
 print("- Android shared-memory temp path pointers use const-correct types")
+print("- WinePulse, core-X11 keyboard mapping and Android window atom are ported")
 PY
