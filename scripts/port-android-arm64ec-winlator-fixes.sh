@@ -44,6 +44,20 @@ for value in ("0xff", "0"):
 
 loader.write_text(text, encoding="utf-8")
 
+# The Android FSYNC implementation carries a per-thread DRM sync handle.
+# The pinned Proton source already has the newer thread-data layout, so port
+# this one Android-only field without replacing the surrounding structure.
+private_text = private.read_text(encoding="utf-8")
+old_field = "    int                      *fsync_apc_futex;\n"
+new_field = old_field + "#ifdef __ANDROID__\n    unsigned int              fsync_apc_drm_handle;\n#endif\n"
+if old_field in private_text:
+    if private_text.count(old_field) != 1:
+        raise SystemExit("unexpected ntdll_thread_data fsync field count")
+    private_text = private_text.replace(old_field, new_field, 1)
+    private.write_text(private_text, encoding="utf-8")
+elif "unsigned int              fsync_apc_drm_handle;" not in private_text:
+    raise SystemExit("could not safely add Android FSYNC DRM handle to ntdll_thread_data")
+
 # These Android ARM64 context protections are already present in the pinned
 # Proton Wine source. Fail closed if a future Wine pin drops them.
 private_text = private.read_text(encoding="utf-8")
@@ -51,6 +65,7 @@ signal_text = signal.read_text(encoding="utf-8")
 thread_text = thread.read_text(encoding="utf-8")
 required = {
     "unix_private.h CPSR user mask": "static const ULONG cpsr_user_mask = 0xf620fc30;" in private_text,
+    "Android FSYNC per-thread DRM handle": "unsigned int              fsync_apc_drm_handle;" in private_text,
     "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
     "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
 }
