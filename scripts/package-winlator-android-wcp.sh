@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 3 || $# -gt 4 ]]; then
-  echo "Usage: $0 <android-wine-tree> <default_pfx_arm64> <output.wcp> [build-info.txt]" >&2
+if [[ $# -lt 3 || $# -gt 5 ]]; then
+  echo "Usage: $0 <android-wine-tree> <default_pfx_arm64> <output.wcp> [android-build-info.txt] [linux-prefix-build-info.txt]" >&2
   exit 2
 fi
 
 ANDROID_TREE="$(cd -- "$1" && pwd)"
 PREFIX_SOURCE="$(cd -- "$2" && pwd)"
 OUTPUT="$(mkdir -p "$(dirname -- "$3")" && cd "$(dirname -- "$3")" && pwd)/$(basename -- "$3")"
-BUILD_INFO="${4:-}"
+ANDROID_BUILD_INFO="${4:-}"
+PREFIX_BUILD_INFO="${5:-}"
 
 for path in \
   "$ANDROID_TREE/bin/wine" \
@@ -91,10 +92,11 @@ xz -t "$WORK/prefixPack.txz"
 tar -tJf "$WORK/prefixPack.txz" | grep -q '^\.wine/system\.reg$'
 tar -tJf "$WORK/prefixPack.txz" | grep -q '^\.wine/user\.reg$'
 
-python3 - "$WORK/profile.json" "$BUILD_INFO" <<'PY'
+python3 - "$WORK/profile.json" "$ANDROID_BUILD_INFO" "$PREFIX_BUILD_INFO" <<'PY'
 import json, pathlib, sys
 profile_path = pathlib.Path(sys.argv[1])
-build_info_path = pathlib.Path(sys.argv[2]) if sys.argv[2] else None
+android_info_path = pathlib.Path(sys.argv[2]) if sys.argv[2] else None
+prefix_info_path = pathlib.Path(sys.argv[3]) if sys.argv[3] else None
 profile = {
     "type": "Proton",
     "versionName": "11-14.8-arm64ec",
@@ -117,8 +119,10 @@ info = {
     "runtime_payload": "Android ARM64 Wine only; no desktop Linux Unix runtime",
     "prefix_source": "matching DroidDeck-Proton 11-14.8 ARM64 prefix helper build",
 }
-if build_info_path and build_info_path.is_file():
-    info["android_build_info"] = build_info_path.read_text(encoding="utf-8")
+if android_info_path and android_info_path.is_file():
+    info["android_build_info"] = android_info_path.read_text(encoding="utf-8")
+if prefix_info_path and prefix_info_path.is_file():
+    info["linux_prefix_build_info"] = prefix_info_path.read_text(encoding="utf-8")
 (pathlib.Path(profile_path.parent) / "build-info.json").write_text(
     json.dumps(info, indent=2) + "\n", encoding="utf-8"
 )
