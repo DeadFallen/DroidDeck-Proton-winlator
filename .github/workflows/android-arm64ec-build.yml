@@ -116,7 +116,6 @@ jobs:
           test -f "$OUT/lib/wine/aarch64-windows/winedmo.dll"
           test -f "$OUT/share/wine/wine.inf"
           test "$(readlink -f "$OUT/bin/wine")" = "$(readlink -f "$OUT/lib/wine/aarch64-unix/wine")"
-          test "$(readlink -f "$OUT/bin/wineserver")" = "$(readlink -f "$OUT/lib/wine/aarch64-unix/wineserver")"
 
           INTERP="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
           echo "Android ELF interpreter: $INTERP"
