@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+ANDROID="$TMP/android"
+PREFIX="$TMP/default_pfx_arm64"
+mkdir -p \
+  "$ANDROID/bin" \
+  "$ANDROID/lib/wine/aarch64-unix" \
+  "$ANDROID/lib/wine/aarch64-windows" \
+  "$ANDROID/lib/wine/i386-windows" \
+  "$ANDROID/share/wine" \
+  "$PREFIX/drive_c/windows/system32" \
+  "$PREFIX/drive_c/windows/syswow64"
+
+printf '#!/system/bin/sh\nexit 0\n' > "$ANDROID/lib/wine/aarch64-unix/wine"
+printf '#!/system/bin/sh\nexit 0\n' > "$ANDROID/bin/wineserver"
+chmod 0755 "$ANDROID/lib/wine/aarch64-unix/wine" "$ANDROID/bin/wineserver"
+ln -s ../lib/wine/aarch64-unix/wine "$ANDROID/bin/wine"
+
+touch "$ANDROID/lib/wine/aarch64-unix/ntdll.so"
+touch "$ANDROID/lib/wine/aarch64-unix/winedmo.so"
+touch "$ANDROID/lib/wine/aarch64-windows/ntdll.dll"
+touch "$ANDROID/lib/wine/aarch64-windows/winedmo.dll"
+touch "$ANDROID/lib/wine/i386-windows/ntdll.dll"
+touch "$ANDROID/share/wine/wine.inf"
+
+touch "$PREFIX/system.reg" "$PREFIX/user.reg"
+ln -s ../../../../lib/wine/aarch64-windows/ntdll.dll "$PREFIX/drive_c/windows/system32/ntdll.dll"
+ln -s ../../../../lib/wine/i386-windows/ntdll.dll "$PREFIX/drive_c/windows/syswow64/ntdll.dll"
+
+WCP_SKIP_ELF_CHECK=1 bash "$ROOT/scripts/package-winlator-android-wcp.sh" \
+  "$ANDROID" "$PREFIX" "$TMP/proton-11-14.8-arm64ec.wcp"
+
+mkdir -p "$TMP/extracted"
+tar -xJf "$TMP/proton-11-14.8-arm64ec.wcp" -C "$TMP/extracted"
+test -f "$TMP/extracted/profile.json"
+test -f "$TMP/extracted/prefixPack.txz"
+test -L "$TMP/extracted/bin/wine"
+test -f "$TMP/extracted/.wine/does-not-exist" && exit 1 || true
+
+mkdir -p "$TMP/prefix-check"
+tar -xJf "$TMP/extracted/prefixPack.txz" -C "$TMP/prefix-check"
+test -f "$TMP/prefix-check/.wine/system.reg"
+test -f "$TMP/prefix-check/.wine/user.reg"
+test ! -L "$TMP/prefix-check/.wine/drive_c/windows/system32/ntdll.dll"
+test ! -L "$TMP/prefix-check/.wine/drive_c/windows/syswow64/ntdll.dll"
+
+python3 - "$TMP/extracted/profile.json" <<'PY'
+import json, sys
+p=json.load(open(sys.argv[1], encoding="utf-8"))
+assert p["type"] == "Proton"
+assert p["versionName"] == "11-14.8-arm64ec"
+assert p["wine"]["binPath"] == "bin"
+assert p["wine"]["libPath"] == "lib"
+assert p["wine"]["prefixPack"] == "prefixPack.txz"
+print("Android Winlator WCP synthetic self-test passed")
+PY
