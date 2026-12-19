@@ -1,37 +1,53 @@
 # Winlator WCP packaging
 
-This branch keeps the upstream DroidDeck-Proton **11-19.2** Wine source and adds a separate packaging path for Winlator. It does not patch Wine or change the upstream Proton pins.
+This branch ports DroidDeck-Proton 11-19.2 to Android ARM64EC/Bionic for Winlator. Linux is used only as the GitHub Actions build host; the package must contain Android runtime binaries, not a desktop Linux Proton runtime.
 
 ## Output
 
-The ARM64 build workflow produces a second artifact after the original Proton tarball passes its verification job:
+The manual Android build workflow produces:
 
 - `proton-11-19.2-arm64ec.wcp`
-- XZ-compressed tar archive, with `profile.json` at its root
-- Content type `Proton`, profile version `11-19.2-arm64ec`, version code `1`
-- Runtime layout: `bin/`, `bin-arm64/`, `lib/`, `share/`, `prefixPack.txz`, and the pinned `build-info.json` provenance record
+- XZ-compressed TAR archive (Winlator's ContentsManager reads the profile at the archive root)
+- `profile.json`, `bin/`, `lib/`, `share/`, `prefixPack.txz`, and `build-info.json`
+- Content type `Proton`, version name `11-19.2-arm64ec`, version code `111902`
 
-Winlator forms the installed entry name as `Proton-11-19.2-arm64ec-1`. Its `WineInfo` parser removes the content version code and resolves the remaining identifier as Proton **11-19.2**, architecture **arm64ec**.
+Winlator forms the installed entry name as `Proton-11-19.2-arm64ec-111902` and installs it under:
 
-## Runtime details
+```
+files/contents/Proton/11-19.2-arm64ec-111902/
+```
 
-- The package retains the complete ARM64 build `files/` tree so Wine-side libraries are not accidentally omitted.
-- The ARM64EC Wine loader and both ARM64EC and i386 Windows DLL trees are required.
-- The packager validates the build-info record against Wine source commit `d234818bb65b8dd15b5225025cc4f38839543b07` on `banner-proton/11.19` and embeds that record in the WCP.
-- The new Media Foundation path is carried by `lib/wine/aarch64-unix/winedmo.so` and `lib/wine/aarch64-windows/winedmo.dll`; the packager fails if either is missing.
-- The prefix archive contains a top-level `.wine/` directory, which is what Winlator's container creator extracts into the container home.
-- Build-tree symlinks from the generated prefix back into `lib/wine/` are removed. Winlator copies the matching ARM64EC/i386 builtin DLLs from the installed component into `system32` and `syswow64` when creating a container.
-- FEXCore remains a separate Winlator component. The branch pins FEX-2612.1; Winlator's default FEXCore line is 2611. Runtime compatibility still needs device validation.
+The Winlator `WineInfo` parser removes the final version-code suffix and resolves `proton-11-19.2-arm64ec` as Wine version `11`, subversion `19.2`, architecture `arm64ec`. The build script sets Wine's compiled-in prefix to the same installed component path.
 
-## Validation
+## Profile contract
 
-The packaging self-test builds a small synthetic dist tree and checks:
+The profile uses the fields parsed by Winlator's `ContentProfile` and `ContentsManager`:
 
-- XZ/tar structure and required WCP profile fields;
-- exact Wine source provenance in `build-info.json`;
-- the Winlator ARM64EC version identifier parser;
-- the `bin -> bin-arm64` launcher link;
-- the nested `prefixPack.txz` layout;
-- removal of generated `lib/wine` symlinks from the prefix.
+- `type: Proton`
+- `versionName: 11-19.2-arm64ec`
+- `versionCode: 111902`
+- `description`
+- `files: []`
+- `wine.binPath: bin`
+- `wine.libPath: lib`
+- `wine.prefixPack: prefixPack.txz`
 
-The real packaging job runs only after the upstream Proton tarball verification succeeds. The resulting WCP is a separate artifact; no Winlator APK is built or installed by this workflow.
+The component is a Wine runtime component, not a wrapper around a Linux Proton distribution. DXVK, VKD3D and FEXCore are not bundled because Winlator manages those separately.
+
+## Android runtime requirements
+
+- Target ABI: `aarch64-linux-android35` (Bionic), with ARM64EC, AArch64 and i386 Windows PE support.
+- The Wine loader must use `/system/bin/linker64`.
+- Runtime shared libraries are resolved from Winlator ImageFs:
+  `/data/data/com.winlator.cmod/files/imagefs/usr/lib`.
+- The build sysroot (TermuxFS) is not a runtime dependency and must not leak into ELF dependencies or RPATH/RUNPATH.
+- The package must not contain desktop `x86_64-unix` or `i386-unix` runtime trees.
+- The Wine prefix is sourced from the pinned Android Bionic ARM64EC Wine 11 prefix archive in `GameNative/bionic-prefix-files`. Build-tree symlinks to generated Wine DLLs are removed from the prefix; Winlator installs builtins from the component runtime.
+
+## Build and validation
+
+The workflow first applies Android reference patches and Winlator-specific adaptations, then configures and compiles Wine for Android ARM64EC. It validates the Android ELF interpreter, architecture, Winlator ImageFs runtime path, absence of glibc/Termux dependencies, required Wine runtime files and prefix structure before packaging.
+
+The WCP packager self-test uses a synthetic runtime tree to verify archive structure, profile fields, relative launcher symlink, nested prefix archive and removal of build-tree symlinks. It does not claim that a real Wine runtime has been compiled or run.
+
+The full build workflow is manual-only. Configure smoke tests and patch audits do not compile Wine runtime binaries. A successful WCP build still requires runtime validation in Winlator on the target device.
