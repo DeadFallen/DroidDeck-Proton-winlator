@@ -117,12 +117,12 @@ info = {
     "host_abi": "aarch64-linux-android35 (Bionic)",
     "package_format": "Winlator WCP (XZ-compressed TAR)",
     "runtime_payload": "Android ARM64 Wine only; no desktop Linux Unix runtime",
-    "prefix_source": "matching DroidDeck-Proton 11-14.8 ARM64 prefix helper build",
+    "prefix_source": "Android Bionic ARM64EC Wine 11 prefix pack (validated at packaging time)",
 }
 if android_info_path and android_info_path.is_file():
     info["android_build_info"] = android_info_path.read_text(encoding="utf-8")
 if prefix_info_path and prefix_info_path.is_file():
-    info["linux_prefix_build_info"] = prefix_info_path.read_text(encoding="utf-8")
+    info["prefix_build_info"] = prefix_info_path.read_text(encoding="utf-8")
 (pathlib.Path(profile_path.parent) / "build-info.json").write_text(
     json.dumps(info, indent=2) + "\n", encoding="utf-8"
 )
