@@ -98,6 +98,7 @@ jobs:
           grep -qi 'arm64ec' config.log
           grep -q 'aarch64-windows' config.log
           grep -q 'pa_stream_is_corked' config.log
+          grep -q 'AAudio_createStreamBuilder' config.log
           grep -q 'libvulkan.so' config.log
           grep -q 'libEGL.so' config.log
           grep -q 'libGLESv2.so' config.log
