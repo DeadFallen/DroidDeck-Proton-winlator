@@ -130,6 +130,17 @@ jobs:
           test "$interp" = "/system/bin/linker64"
           readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -q AArch64
 
+          # The build sysroot is TermuxFS, but runtime libraries come from the
+          # Winlator ImageFs. Reject binaries that still point at the build host.
+          RUNTIME_LIBDIR="/data/data/com.winlator.cmod/files/imagefs/usr/lib"
+          for elf in "$OUT/lib/wine/aarch64-unix/wine" "$OUT/bin/wineserver"; do
+            readelf -d "$elf" | grep -Fq "$RUNTIME_LIBDIR" || {
+              echo "Missing Winlator runtime RUNPATH in $elf" >&2
+              readelf -d "$elf" | grep -E 'RPATH|RUNPATH' >&2 || true
+              exit 1
+            }
+          done
+
           if find "$OUT/lib/wine" -maxdepth 1 -type d \\
               \( -name 'x86_64-unix' -o -name 'i386-unix' \) | grep -q .; then
             echo "Desktop Linux Unix runtime leaked into Android output" >&2
