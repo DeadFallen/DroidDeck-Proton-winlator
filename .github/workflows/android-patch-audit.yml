@@ -35,6 +35,15 @@ jobs:
       - name: Check Android patch compatibility against pinned Wine
         run: bash scripts/audit-android-patches.sh
 
+      - name: Apply Android reference patches to isolated checkout
+        run: |
+          bash scripts/apply-android-reference-patches.sh
+          cp -a android-reference/build-scripts wine/
+          cp -a android-reference/android wine/
+
+      - name: Apply Winlator-specific Android adaptations
+        run: bash scripts/port-android-arm64ec-winlator-fixes.sh
+
       - name: Upload compatibility report
         uses: actions/upload-artifact@v4
         with:
