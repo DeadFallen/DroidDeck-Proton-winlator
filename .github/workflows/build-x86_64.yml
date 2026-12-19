@@ -37,6 +37,12 @@ jobs:
       wine_hit: ${{ steps.wine.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@v4
+      - name: Refuse Linux Proton build outside its dedicated branch
+        run: |
+          if [ "$GITHUB_REF_NAME" != "feat/x86_64-build" ]; then
+            echo "Linux x86_64 build is disabled on Android ARM64EC branches." >&2
+            exit 1
+          fi
       - id: v
         run: |
           v=$(tr -d '[:space:]' < banner-proton/VERSION)
