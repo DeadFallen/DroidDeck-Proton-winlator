@@ -159,8 +159,53 @@ jobs:
             echo "Proton source: $(git rev-parse HEAD)"
             echo "Android reference: $(git -C android-reference rev-parse HEAD)"
             echo "Runtime payload: Android only; no desktop Linux Unix runtime"
-            echo "Package target: Winlator WCP (packaging stage requires validated Winlator prefix)"
+            echo "Package target: Winlator Proton WCP (XZ tar) with pinned Android Bionic ARM64EC Wine 11 prefix"
           } > android-runtime-build-info.txt
+
+      - name: Fetch and validate pinned Android Bionic ARM64EC Wine 11 prefix
+        run: |
+          set -euo pipefail
+          PREFIX_ROOT="$RUNNER_TEMP/bionic-prefix-root"
+          PREFIX_SOURCE="$RUNNER_TEMP/bionic-prefix-source"
+          PREFIX_ARCHIVE="$RUNNER_TEMP/prefixPack-arm64ec-11.txz"
+          PREFIX_COMMIT="6286ac456e4a8376e053ce1ce4f565bd37cc4af4"
+          mkdir -p "$PREFIX_ROOT"
+          wget -q "https://raw.githubusercontent.com/GameNative/bionic-prefix-files/$PREFIX_COMMIT/prefixPack-arm64ec-11.txz" -O "$PREFIX_ARCHIVE"
+          xz -t "$PREFIX_ARCHIVE"
+          tar -tJf "$PREFIX_ARCHIVE" | grep -Fxq '.wine/system.reg'
+          tar -tJf "$PREFIX_ARCHIVE" | grep -Fxq '.wine/user.reg'
+          tar -xJf "$PREFIX_ARCHIVE" -C "$PREFIX_ROOT"
+          test -f "$PREFIX_ROOT/.wine/system.reg"
+          test -f "$PREFIX_ROOT/.wine/user.reg"
+          mv "$PREFIX_ROOT/.wine" "$PREFIX_SOURCE"
+          {
+            echo "prefix_source=GameNative/bionic-prefix-files"
+            echo "prefix_commit=$PREFIX_COMMIT"
+            echo "prefix_archive=prefixPack-arm64ec-11.txz"
+            echo "prefix_sha256=$(sha256sum "$PREFIX_ARCHIVE" | cut -d' ' -f1)"
+            echo "prefix_abi=Android Bionic ARM64EC"
+            echo "prefix_wine_generation=Wine 11.x baseline"
+          } > "$RUNNER_TEMP/prefix-build-info.txt"
+
+      - name: Package Winlator Proton WCP
+        run: |
+          set -euo pipefail
+          bash scripts/package-winlator-android-wcp.sh \
+            "$GITHUB_WORKSPACE/android-runtime" \
+            "$RUNNER_TEMP/bionic-prefix-source" \
+            "$GITHUB_WORKSPACE/proton-11-14.8-arm64ec.wcp" \
+            "$GITHUB_WORKSPACE/android-runtime-build-info.txt" \
+            "$RUNNER_TEMP/prefix-build-info.txt"
+
+      - name: Upload final Winlator Proton WCP
+        uses: actions/upload-artifact@v4
+        with:
+          name: proton-11-14.8-arm64ec-winlator-wcp
+          path: |
+            proton-11-14.8-arm64ec.wcp
+            proton-11-14.8-arm64ec.wcp.sha256
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload Android runtime tree for WCP packaging stage
         uses: actions/upload-artifact@v4
