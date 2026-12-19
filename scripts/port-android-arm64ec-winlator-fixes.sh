@@ -23,8 +23,9 @@ x11drv_main = root / "dlls/winex11.drv/x11drv_main.c"
 virtual = root / "dlls/ntdll/unix/virtual.c"
 signal = root / "dlls/ntdll/unix/signal_arm64.c"
 thread = root / "dlls/ntdll/unix/thread.c"
+configure = root / "configure.ac"
 
-for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread):
+for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread, configure):
     if not path.is_file():
         raise SystemExit(f"missing expected Wine source file: {path}")
 
@@ -53,6 +54,55 @@ for value in ("0xff", "0"):
         raise SystemExit(f"could not safely guard mallopt(M_PERTURB, {value})")
 
 loader.write_text(text, encoding="utf-8")
+
+# Wine 11.19 moved past the old Android configure patch context. Port its
+# AAudio detection explicitly so the already-present wineaaudio driver is built
+# against the NDK's AAudio API instead of silently disappearing.
+configure_text = configure.read_text(encoding="utf-8")
+android_case = "    enable_wineandroid_drv=\${enable_wineandroid_drv:-yes}\n"
+aaudio_case = android_case + "    enable_wineaaudio_drv=\${enable_wineaaudio_drv:-yes}\n"
+if android_case in configure_text:
+    configure_text = configure_text.replace(android_case, aaudio_case, 1)
+elif aaudio_case not in configure_text:
+    raise SystemExit("could not enable the AAudio driver for Android targets")
+
+default_audio = "enable_winecoreaudio_drv=\${enable_winecoreaudio_drv:-no}\n"
+aaudio_default = "enable_wineaaudio_drv=\${enable_wineaaudio_drv:-no}\n" + default_audio
+if default_audio in configure_text and "enable_wineaaudio_drv=\${enable_wineaaudio_drv:-no}" not in configure_text:
+    configure_text = configure_text.replace(default_audio, aaudio_default, 1)
+
+pulse_anchor = "dnl **** Check for PulseAudio ****\n"
+aaudio_check = """dnl **** Check for Android AAudio ****
+AAUDIO_LIBS=""
+case $host_os in
+  linux-android*)
+    AC_CHECK_HEADER([aaudio/AAudio.h],
+        [AC_CHECK_LIB(aaudio, AAudio_createStreamBuilder,
+            [AAUDIO_LIBS="-laaudio"],
+            [enable_wineaaudio_drv=no])],
+        [enable_wineaaudio_drv=no])
+    ;;
+esac
+AC_SUBST(AAUDIO_LIBS)
+
+"""
+if pulse_anchor in configure_text and "dnl **** Check for Android AAudio ****" not in configure_text:
+    configure_text = configure_text.replace(pulse_anchor, aaudio_check + pulse_anchor, 1)
+
+old_sound_gate = 'if test "x$enable_winealsa_drv$enable_winecoreaudio_drv$enable_winepulse_drv$enable_wineoss_drv$enable_wineandroid_drv$enable_winepipewire_drv" = xnononononono -a \\n'
+new_sound_gate = 'if test "x$enable_wineaaudio_drv$enable_winealsa_drv$enable_winecoreaudio_drv$enable_winepulse_drv$enable_wineoss_drv$enable_wineandroid_drv$enable_winepipewire_drv" = xnonononononono -a \\n'
+if old_sound_gate in configure_text:
+    configure_text = configure_text.replace(old_sound_gate, new_sound_gate, 1)
+elif new_sound_gate not in configure_text:
+    raise SystemExit("could not include AAudio in Wine's sound-system availability check")
+
+makefile_anchor = "WINE_CONFIG_MAKEFILE(dlls/winealsa.drv)\n"
+makefile_add = makefile_anchor + "WINE_CONFIG_MAKEFILE(dlls/wineaaudio.drv)\n"
+if makefile_anchor in configure_text and "WINE_CONFIG_MAKEFILE(dlls/wineaaudio.drv)" not in configure_text:
+    configure_text = configure_text.replace(makefile_anchor, makefile_add, 1)
+if "WINE_CONFIG_MAKEFILE(dlls/wineaaudio.drv)" not in configure_text or "AAUDIO_LIBS" not in configure_text:
+    raise SystemExit("Android AAudio configure integration is incomplete")
+configure.write_text(configure_text, encoding="utf-8")
 
 # The Android FSYNC implementation carries a per-thread DRM sync handle.
 # The pinned Proton source already has the newer thread-data layout, so port
