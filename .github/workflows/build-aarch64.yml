@@ -63,6 +63,12 @@ jobs:
       wine_hit: ${{ steps.wine.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@v4
+      - name: Refuse Linux Proton build outside its dedicated branch
+        run: |
+          if [ "$GITHUB_REF_NAME" != "winlator-11-14.8" ]; then
+            echo "Linux Proton build is disabled on Android ARM64EC branches." >&2
+            exit 1
+          fi
       - id: v
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
