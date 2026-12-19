@@ -89,8 +89,10 @@ AC_SUBST(AAUDIO_LIBS)
 if pulse_anchor in configure_text and "dnl **** Check for Android AAudio ****" not in configure_text:
     configure_text = configure_text.replace(pulse_anchor, aaudio_check + pulse_anchor, 1)
 
-old_sound_gate = 'if test "x$enable_winealsa_drv$enable_winecoreaudio_drv$enable_winepulse_drv$enable_wineoss_drv$enable_wineandroid_drv$enable_winepipewire_drv" = xnononononono -a \\n'
-new_sound_gate = 'if test "x$enable_wineaaudio_drv$enable_winealsa_drv$enable_winecoreaudio_drv$enable_winepulse_drv$enable_wineoss_drv$enable_wineandroid_drv$enable_winepipewire_drv" = xnonononononono -a \\n'
+old_sound_vars = "$enable_winealsa_drv$enable_winecoreaudio_drv$enable_winepulse_drv$enable_wineoss_drv$enable_wineandroid_drv$enable_winepipewire_drv"
+new_sound_vars = "$enable_wineaaudio_drv" + old_sound_vars
+old_sound_gate = 'if test "x' + old_sound_vars + '" = xnononononono -a'
+new_sound_gate = 'if test "x' + new_sound_vars + '" = xnonononononono -a'
 if old_sound_gate in configure_text:
     configure_text = configure_text.replace(old_sound_gate, new_sound_gate, 1)
 elif new_sound_gate not in configure_text:
