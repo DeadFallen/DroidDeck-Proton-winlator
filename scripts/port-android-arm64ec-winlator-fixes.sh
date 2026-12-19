@@ -24,8 +24,9 @@ virtual = root / "dlls/ntdll/unix/virtual.c"
 signal = root / "dlls/ntdll/unix/signal_arm64.c"
 thread = root / "dlls/ntdll/unix/thread.c"
 configure = root / "configure.ac"
+mmdevapi = root / "dlls/mmdevapi/main.c"
 
-for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread, configure):
+for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread, configure, mmdevapi):
     if not path.is_file():
         raise SystemExit(f"missing expected Wine source file: {path}")
 
@@ -105,6 +106,51 @@ if makefile_anchor in configure_text and "WINE_CONFIG_MAKEFILE(dlls/wineaaudio.d
 if "WINE_CONFIG_MAKEFILE(dlls/wineaaudio.drv)" not in configure_text or "AAUDIO_LIBS" not in configure_text:
     raise SystemExit("Android AAudio configure integration is incomplete")
 configure.write_text(configure_text, encoding="utf-8")
+
+# The 11.19 branch already supports WINE_AUDIO_DRIVER, but lacks the
+# Android reference's explicit "none" handling and overlong-value warning.
+mmdevapi_text = mmdevapi.read_text(encoding="utf-8")
+env_start = mmdevapi_text.find('    env_len = GetEnvironmentVariableW(L"WINE_AUDIO_DRIVER", reg_list, ARRAY_SIZE(reg_list));')
+trace_start = mmdevapi_text.find('    TRACE("Loading driver list %s\\n", wine_dbgstr_w(driver_list));', env_start)
+if env_start < 0 or trace_start < 0:
+    raise SystemExit("could not locate Wine 11.19 WINE_AUDIO_DRIVER selection block")
+new_audio_selection = """    env_len = GetEnvironmentVariableW(L"WINE_AUDIO_DRIVER", reg_list, ARRAY_SIZE(reg_list));
+    if (env_len && env_len < ARRAY_SIZE(reg_list))
+    {
+        if (!wcscmp(reg_list, L"none"))
+        {
+            TRACE("WINE_AUDIO_DRIVER explicitly disabled audio\\n");
+            return TRUE;
+        }
+        driver_list = reg_list;
+    }
+    else
+    {
+        if (env_len >= ARRAY_SIZE(reg_list))
+            WARN("Ignoring overlong WINE_AUDIO_DRIVER value\\n");
+
+        if (RegOpenKeyW(HKEY_CURRENT_USER, drv_keyW, &key) == ERROR_SUCCESS)
+        {
+            DWORD size = sizeof(reg_list);
+
+            if (RegQueryValueExW(key, L"Audio", 0, NULL, (BYTE *)reg_list, &size) == ERROR_SUCCESS)
+            {
+                if (reg_list[0] == L'\\0')
+                {
+                    TRACE("User explicitly chose no driver\\n");
+                    RegCloseKey(key);
+                    return TRUE;
+                }
+                driver_list = reg_list;
+            }
+            RegCloseKey(key);
+        }
+    }
+
+"""
+if "WINE_AUDIO_DRIVER explicitly disabled audio" not in mmdevapi_text:
+    mmdevapi_text = mmdevapi_text[:env_start] + new_audio_selection + mmdevapi_text[trace_start:]
+    mmdevapi.write_text(mmdevapi_text, encoding="utf-8")
 
 # The Android FSYNC implementation carries a per-thread DRM sync handle.
 # The pinned Proton source already has the newer thread-data layout, so port
