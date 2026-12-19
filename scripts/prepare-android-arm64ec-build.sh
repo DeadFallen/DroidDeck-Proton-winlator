@@ -23,7 +23,7 @@ s = arm64ec.read_text(encoding="utf-8")
 # Remove them rather than accepting Autoconf's "unrecognized options" warning.
 s0 = s0.replace(" --without-gstreamer", "")
 s = s.replace("      --with-gstreamer \\\n", "")
-s = "\\n".join(line for line in s.split("\\n") if not line.startswith("export GSTREAMER_"))
+s = "\n".join(line for line in s.splitlines() if not line.startswith("export GSTREAMER_"))
 if "--with-gstreamer" in s or "--without-gstreamer" in s0 or "GSTREAMER_" in s:
     raise SystemExit("obsolete GStreamer configure options remain in Wine 11.19 build scripts")
 step0.write_text(s0, encoding="utf-8")
@@ -51,8 +51,8 @@ if expected_ldflags not in s:
     raise SystemExit("Android target RPATH/page-size flags differ from the audited reference")
 if "/data/data/com.termux/files/usr/lib" in s:
     raise SystemExit("Termux absolute runtime library path remains")
-if "--with-gstreamer" not in s or "--without-gstreamer" in s:
-    raise SystemExit("Android GStreamer configure setting is inconsistent")
+if "--with-gstreamer" in s or "--without-gstreamer" in s0 or "GSTREAMER_" in s:
+    raise SystemExit("obsolete GStreamer configure options remain in Wine 11.19 build scripts")
 
 for required in (
     "--prefix $install_dir",
@@ -65,8 +65,7 @@ for required in (
 
 arm64ec.write_text(s, encoding="utf-8")
 print("Android ARM64EC target configuration checked:")
-print("- native host helper build keeps --without-gstreamer")
-print("- Android target keeps --with-gstreamer and its flags")
+print("- obsolete GStreamer configure flags removed from Wine 11.19 scripts")
 print("- runtime RPATH points to Winlator imagefs/usr/lib")
 print("- compiled Wine prefix matches ContentsManager Proton profile path")
 PY
