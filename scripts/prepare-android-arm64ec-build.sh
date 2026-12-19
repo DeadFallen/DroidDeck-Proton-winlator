@@ -18,15 +18,15 @@ for path in (step0, arm64ec):
 s0 = step0.read_text(encoding="utf-8")
 s = arm64ec.read_text(encoding="utf-8")
 
-# Native helper tools are built on the Linux host and must not probe or link
-# Android GStreamer. The Android ARM64EC target, however, must retain it.
-if "--without-gstreamer" not in s0:
-    raise SystemExit("native build-step0 must keep --without-gstreamer")
-if "--with-gstreamer" not in s:
-    raise SystemExit("Android ARM64EC target lost --with-gstreamer")
-for variable in ("GSTREAMER_CFLAGS", "GSTREAMER_LIBS"):
-    if f"export {variable}=" not in s:
-        raise SystemExit(f"Android target is missing {variable}")
+# Wine 11.19 no longer has the old GStreamer configure option or winegstreamer
+# driver. The Android reference script still carries stale flags from Wine 11.0.
+# Remove them rather than accepting Autoconf's "unrecognized options" warning.
+s0 = s0.replace(" --without-gstreamer", "")
+s = s.replace("      --with-gstreamer \\\n", "")
+s = "\\n".join(line for line in s.split("\\n") if not line.startswith("export GSTREAMER_"))
+if "--with-gstreamer" in s or "--without-gstreamer" in s0 or "GSTREAMER_" in s:
+    raise SystemExit("obsolete GStreamer configure options remain in Wine 11.19 build scripts")
+step0.write_text(s0, encoding="utf-8")
 
 # The imported component lives in Winlator's ContentsManager directory. Wine's
 # compiled-in prefix must match the exact profile identifier (name + versionCode).
