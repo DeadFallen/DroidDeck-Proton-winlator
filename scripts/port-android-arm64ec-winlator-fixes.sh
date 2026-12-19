@@ -25,8 +25,9 @@ signal = root / "dlls/ntdll/unix/signal_arm64.c"
 thread = root / "dlls/ntdll/unix/thread.c"
 configure = root / "configure.ac"
 mmdevapi = root / "dlls/mmdevapi/main.c"
+aaudio_makefile = root / "dlls/wineaaudio.drv/Makefile.in"
 
-for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread, configure, mmdevapi):
+for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread, configure, mmdevapi, aaudio_makefile):
     if not path.is_file():
         raise SystemExit(f"missing expected Wine source file: {path}")
 
@@ -60,6 +61,7 @@ loader.write_text(text, encoding="utf-8")
 # AAudio detection explicitly so the already-present wineaaudio driver is built
 # against the NDK's AAudio API instead of silently disappearing.
 configure_text = configure.read_text(encoding="utf-8")
+aaudio_makefile_text = aaudio_makefile.read_text(encoding="utf-8")
 android_case = "    enable_wineandroid_drv=${enable_wineandroid_drv:-yes}\n"
 aaudio_case = android_case + "    enable_wineaaudio_drv=${enable_wineaaudio_drv:-yes}\n"
 if android_case in configure_text:
@@ -526,6 +528,8 @@ required = {
     "Android virtual-address and writewatch limits": "0x7fffff0000" in virtual_text and "Kernel writewatches are not supported on Android" in virtual_text,
     "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
     "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
+    "Android AAudio configure and driver": "dnl **** Check for Android AAudio ****" in configure_text and "WINE_CONFIG_MAKEFILE(dlls/wineaaudio.drv)" in configure_text and "AAUDIO_LIBS" in aaudio_makefile_text,
+    "WINE_AUDIO_DRIVER none override": "WINE_AUDIO_DRIVER explicitly disabled audio" in mmdevapi_text,
 }
 missing = [name for name, present in required.items() if not present]
 if missing:
