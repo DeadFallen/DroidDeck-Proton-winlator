@@ -114,7 +114,7 @@ info = {
     "product": "DroidDeck-Proton",
     "version": "11-14.8",
     "architecture": "ARM64EC",
-    "host_abi": "aarch64-linux-android35 (Bionic)",
+    "host_abi": "aarch64-linux-android28 (Bionic)",
     "package_format": "Winlator WCP (XZ-compressed TAR)",
     "runtime_payload": "Android ARM64 Wine only; no desktop Linux Unix runtime",
     "prefix_source": "matching DroidDeck-Proton 11-14.8 ARM64 prefix helper build",
