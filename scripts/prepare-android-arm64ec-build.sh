@@ -41,7 +41,7 @@ elif new_install not in s:
 # GitHub runner. Stage make install beneath OUTPUT_DIR and copy from that tree.
 stage_line = 'export install_stage_dir="$OUTPUT_DIR/stage"'
 if stage_line not in s:
-    s = s.replace(new_install, new_install + "\\n" + stage_line, 1)
+    s = s.replace(new_install, new_install + "\n" + stage_line, 1)
 
 old_build = """    rm -rf $OUTPUT_DIR/bin
     rm -rf $OUTPUT_DIR/lib
