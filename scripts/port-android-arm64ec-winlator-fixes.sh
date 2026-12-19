@@ -59,16 +59,16 @@ loader.write_text(text, encoding="utf-8")
 # AAudio detection explicitly so the already-present wineaaudio driver is built
 # against the NDK's AAudio API instead of silently disappearing.
 configure_text = configure.read_text(encoding="utf-8")
-android_case = "    enable_wineandroid_drv=\${enable_wineandroid_drv:-yes}\n"
-aaudio_case = android_case + "    enable_wineaaudio_drv=\${enable_wineaaudio_drv:-yes}\n"
+android_case = "    enable_wineandroid_drv=${enable_wineandroid_drv:-yes}\n"
+aaudio_case = android_case + "    enable_wineaaudio_drv=${enable_wineaaudio_drv:-yes}\n"
 if android_case in configure_text:
     configure_text = configure_text.replace(android_case, aaudio_case, 1)
 elif aaudio_case not in configure_text:
     raise SystemExit("could not enable the AAudio driver for Android targets")
 
-default_audio = "enable_winecoreaudio_drv=\${enable_winecoreaudio_drv:-no}\n"
-aaudio_default = "enable_wineaaudio_drv=\${enable_wineaaudio_drv:-no}\n" + default_audio
-if default_audio in configure_text and "enable_wineaaudio_drv=\${enable_wineaaudio_drv:-no}" not in configure_text:
+default_audio = "enable_winecoreaudio_drv=${enable_winecoreaudio_drv:-no}\n"
+aaudio_default = "enable_wineaaudio_drv=${enable_wineaaudio_drv:-no}\n" + default_audio
+if default_audio in configure_text and "enable_wineaaudio_drv=${enable_wineaaudio_drv:-no}" not in configure_text:
     configure_text = configure_text.replace(default_audio, aaudio_default, 1)
 
 pulse_anchor = "dnl **** Check for PulseAudio ****\n"
