@@ -95,8 +95,18 @@ jobs:
           test -s config.status
           test -s config.log
           grep -q 'aarch64-linux-android35' config.log
-          grep -q 'Android' config.log || true
-          echo "Configure completed. No Android Wine runtime binaries were compiled."
+          grep -qi 'arm64ec' config.log
+          grep -q 'aarch64-windows' config.log
+          grep -q 'pa_stream_is_corked' config.log
+          grep -q 'libvulkan.so' config.log
+          grep -q 'libEGL.so' config.log
+          grep -q 'libGLESv2.so' config.log
+          if grep -qi 'unrecognized options' config.log; then
+            echo "Wine configure received obsolete or unsupported options" >&2
+            grep -i 'unrecognized options' config.log >&2
+            exit 1
+          fi
+          echo "Android ARM64EC configure completed with Vulkan, EGL/GLES and PulseAudio detection. No Android Wine runtime binaries were compiled."
 
       - name: Upload configure diagnostics
         if: always()
