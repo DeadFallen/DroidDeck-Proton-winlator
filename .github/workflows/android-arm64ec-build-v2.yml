@@ -126,7 +126,7 @@ jobs:
           test -L "$OUT/bin/wine"
           test "$(readlink "$OUT/bin/wine")" = "../lib/wine/aarch64-unix/wine"
 
-          interp="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \\(.*\\)]/\\1/p')"
+          interp="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
           test "$interp" = "/system/bin/linker64"
           readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -q AArch64
 
@@ -138,14 +138,14 @@ jobs:
 
           while IFS= read -r -d '' elf; do
             if file -b "$elf" | grep -q ELF; then
-              if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
+              if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
                 echo "Non-Bionic/Termux dependency found: $elf" >&2
                 exit 1
               fi
             fi
           done < <(find "$OUT/bin" "$OUT/lib/wine" -type f -print0)
 
-          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
+          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
             echo "Linux/glibc dependency found in Android Wine loader" >&2
             exit 1
           fi
