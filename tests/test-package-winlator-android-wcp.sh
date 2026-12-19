@@ -60,6 +60,8 @@ assert p["versionCode"] == 111408
 assert p["wine"]["binPath"] == "bin"
 assert p["wine"]["libPath"] == "lib"
 assert p["wine"]["prefixPack"] == "prefixPack.txz"
+assert info["install_prefix"] == "/data/data/com.winlator.cmod/files/contents/Proton/11-14.8-arm64ec-111408"
+assert info["runtime_library_path"] == "/data/data/com.winlator.cmod/files/imagefs/usr/lib"
 info=json.load(open(sys.argv[1].replace("profile.json", "build-info.json"), encoding="utf-8"))
 assert "android_build_info" in info and "android-source=11-14.8" in info["android_build_info"]
 assert "prefix_build_info" in info and "prefix-source=11-14.8" in info["prefix_build_info"]
