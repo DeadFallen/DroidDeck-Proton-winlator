@@ -62,6 +62,6 @@ assert p["wine"]["libPath"] == "lib"
 assert p["wine"]["prefixPack"] == "prefixPack.txz"
 info=json.load(open(sys.argv[1].replace("profile.json", "build-info.json"), encoding="utf-8"))
 assert "android_build_info" in info and "android-source=11-14.8" in info["android_build_info"]
-assert "linux_prefix_build_info" in info and "prefix-source=11-14.8" in info["linux_prefix_build_info"]
+assert "prefix_build_info" in info and "prefix-source=11-14.8" in info["prefix_build_info"]
 print("Android Winlator WCP synthetic self-test passed")
 PY
