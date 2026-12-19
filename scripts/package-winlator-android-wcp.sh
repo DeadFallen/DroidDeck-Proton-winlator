@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -lt 3 || $# -gt 5 ]]; then
-  echo "Usage: $0 <android-wine-tree> <default_pfx_arm64> <output.wcp> [android-build-info.txt] [linux-prefix-build-info.txt]" >&2
+  echo "Usage: $0 <android-wine-tree> <default_pfx_arm64> <output.wcp> [android-build-info.txt] [prefix-build-info.txt]" >&2
   exit 2
 fi
 
@@ -117,6 +117,8 @@ info = {
     "host_abi": "aarch64-linux-android35 (Bionic)",
     "package_format": "Winlator WCP (XZ-compressed TAR)",
     "runtime_payload": "Android ARM64 Wine only; no desktop Linux Unix runtime",
+    "install_prefix": "/data/data/com.winlator.cmod/files/contents/Proton/11-14.8-arm64ec-111408",
+    "runtime_library_path": "/data/data/com.winlator.cmod/files/imagefs/usr/lib",
     "prefix_source": "Android Bionic ARM64EC Wine 11 prefix pack (validated at packaging time)",
 }
 if android_info_path and android_info_path.is_file():
