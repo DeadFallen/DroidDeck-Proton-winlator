@@ -28,14 +28,6 @@ if old_ldflags in s:
 elif new_ldflags not in s:
     raise SystemExit("could not safely replace the Termux-specific runtime RPATH")
 
-# OpenXR's Android loader is not part of the current target sysroot. Do not
-# accidentally link the host Linux libopenxr_loader into the Android runtime.
-if "--without-openxr" not in s:
-    marker = "      --with-vulkan \\\n"
-    if marker not in s:
-        raise SystemExit("could not locate Vulkan configure switch for OpenXR exclusion")
-    s = s.replace(marker, marker + "      --without-openxr \\\n", 1)
-
 arm64ec.write_text(s, encoding="utf-8")
 
 if "--with-gstreamer" in s or "--with-gstreamer" in s0:
@@ -44,12 +36,9 @@ if "-Wl,-rpath=\\$ORIGIN" not in s:
     raise SystemExit("Winlator-relative RPATH was not installed")
 if "-Wl,-rpath=$RUNTIME_PATH/lib" in s:
     raise SystemExit("Termux absolute runtime RPATH remains")
-if "--without-openxr" not in s:
-    raise SystemExit("OpenXR was not explicitly disabled for Android target")
 
 print("Prepared Android-only Wine build:")
 print("- Bionic target preserved; Linux is host-only")
 print("- Termux absolute RPATH replaced with escaped $ORIGIN")
-print("- OpenXR disabled until an Android-target loader is supplied")
 print("- Unsupported GStreamer configure option removed")
 PY
