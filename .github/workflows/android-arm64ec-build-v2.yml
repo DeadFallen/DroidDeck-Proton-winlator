@@ -28,7 +28,7 @@ jobs:
       - name: Reject non-Android target configuration
         run: |
           set -euo pipefail
-          echo "Target: Android aarch64-linux-android28 (Bionic)"
+          echo "Target: Android aarch64-linux-android35 (Bionic)"
           echo "Windows PE architectures: ARM64EC, AArch64, i386"
           echo "Output policy: Winlator component only; no Linux runtime/release."
 
@@ -153,7 +153,7 @@ jobs:
           mkdir -p android-runtime
           cp -a "$OUT/." android-runtime/
           {
-            echo "Target: Android aarch64-linux-android28 (Bionic)"
+            echo "Target: Android aarch64-linux-android35 (Bionic)"
             echo "Windows PE architectures: ARM64EC, AArch64, i386"
             echo "Wine source: $(git -C wine rev-parse HEAD)"
             echo "Proton source: $(git rev-parse HEAD)"
