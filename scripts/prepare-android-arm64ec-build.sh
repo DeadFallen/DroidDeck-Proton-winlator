@@ -37,6 +37,68 @@ if old_install in s:
 elif new_install not in s:
     raise SystemExit("unrecognized Wine install_dir; refusing to build a non-relocatable component")
 
+# --prefix is the runtime path embedded into Wine, not a writable path on the
+# GitHub runner. Stage make install beneath OUTPUT_DIR and copy from that tree.
+stage_line = 'export install_stage_dir="$OUTPUT_DIR/stage"'
+if stage_line not in s:
+    s = s.replace(new_install, new_install + "\\n" + stage_line, 1)
+
+old_build = """    rm -rf $OUTPUT_DIR/bin
+    rm -rf $OUTPUT_DIR/lib
+    rm -rf $OUTPUT_DIR/share
+    rm -rf $install_dir
+    make -j"$(nproc)" || exit 1"""
+new_build = """    rm -rf "$OUTPUT_DIR/bin"
+    rm -rf "$OUTPUT_DIR/lib"
+    rm -rf "$OUTPUT_DIR/share"
+    rm -rf "$install_stage_dir"
+    make -j"$(nproc)" || exit 1"""
+if old_build not in s:
+    if new_build not in s:
+        raise SystemExit("unrecognized Android build cleanup block; refusing unsafe install")
+else:
+    s = s.replace(old_build, new_build, 1)
+
+old_install_block = """    mkdir -p $OUTPUT_DIR/bin
+    mkdir -p $OUTPUT_DIR/lib
+    mkdir -p $OUTPUT_DIR/share
+    mkdir -p $install_dir
+    make install -j$(nproc) || exit 1
+    echo "Copying files..."
+    cp -r $install_dir/bin/wine* $OUTPUT_DIR/bin
+    cp -r $install_dir/bin/reg* $OUTPUT_DIR/bin
+    cp -r $install_dir/bin/msi* $OUTPUT_DIR/bin
+    cp -r $install_dir/bin/notepad $OUTPUT_DIR/bin
+    cp -r $install_dir/lib/wine  $OUTPUT_DIR/lib
+    cp -r $install_dir/share/wine  $OUTPUT_DIR/share"""
+new_install_block = """    mkdir -p "$OUTPUT_DIR/bin" "$OUTPUT_DIR/lib" "$OUTPUT_DIR/share"
+    rm -rf "$install_stage_dir"
+    mkdir -p "$install_stage_dir"
+    make install DESTDIR="$install_stage_dir" -j"$(nproc)" || exit 1
+    STAGED_PREFIX="$install_stage_dir$install_dir"
+    test -d "$STAGED_PREFIX/bin" || { echo "Staged Wine prefix missing: $STAGED_PREFIX" >&2; exit 1; }
+    echo "Copying staged Android runtime files..."
+    cp -r "$STAGED_PREFIX"/bin/wine* "$OUTPUT_DIR/bin/"
+    cp -r "$STAGED_PREFIX"/bin/reg* "$OUTPUT_DIR/bin/"
+    cp -r "$STAGED_PREFIX"/bin/msi* "$OUTPUT_DIR/bin/"
+    cp -r "$STAGED_PREFIX"/bin/notepad "$OUTPUT_DIR/bin/"
+    cp -r "$STAGED_PREFIX"/lib/wine "$OUTPUT_DIR/lib/"
+    cp -r "$STAGED_PREFIX"/share/wine "$OUTPUT_DIR/share/""""
+if old_install_block not in s:
+    if new_install_block not in s:
+        raise SystemExit("unrecognized Android install/copy block; refusing unsafe install")
+else:
+    s = s.replace(old_install_block, new_install_block, 1)
+
+s = s.replace('    ln -sf ../lib/wine/aarch64-unix/wine "$install_dir/bin/wine"\n', '')
+s = s.replace('    ln -sf ../lib/wine/aarch64-unix/wine-preloader "$install_dir/bin/wine-preloader"\n', '')
+for forbidden in ('rm -rf $install_dir', 'mkdir -p $install_dir', 'make install -j$(nproc)', '$install_dir/bin/wine*', '$install_dir/lib/wine'):
+    if forbidden in s:
+        raise SystemExit(f"unsafe direct runtime-prefix filesystem operation remains: {forbidden}")
+for required in ('make install DESTDIR="$install_stage_dir"', 'STAGED_PREFIX="$install_stage_dir$install_dir"', 'ln -sf ../lib/wine/aarch64-unix/wine "$OUTPUT_DIR/bin/wine"'):
+    if required not in s:
+        raise SystemExit(f"missing staged installation invariant: {required}")
+
 # TermuxFS is a build sysroot, not the runtime library location. At runtime,
 # Winlator provides its Bionic/X11 libraries under imagefs/usr/lib.
 old_runtime = 'export RUNTIME_PATH="/data/data/com.termux/files/usr"'
