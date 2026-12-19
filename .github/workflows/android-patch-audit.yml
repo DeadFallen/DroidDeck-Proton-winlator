@@ -44,6 +44,9 @@ jobs:
       - name: Apply Winlator-specific Android adaptations
         run: bash scripts/port-android-arm64ec-winlator-fixes.sh
 
+      - name: Validate Android build configuration and Winlator runtime paths
+        run: bash scripts/prepare-android-arm64ec-build.sh
+
       - name: Upload compatibility report
         uses: actions/upload-artifact@v4
         with:
