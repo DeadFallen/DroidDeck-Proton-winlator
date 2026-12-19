@@ -1,0 +1,243 @@
+name: Build Android ARM64EC Wine runtime for Winlator
+
+on:
+  push:
+    branches: [android-arm64ec-11-19.2-port]
+    paths:
+      - ".github/workflows/android-arm64ec-build-v2.yml"
+      - "scripts/apply-android-reference-patches.sh"
+      - "scripts/port-android-arm64ec-winlator-fixes.sh"
+      - "scripts/prepare-android-arm64ec-build.sh"
+      - "scripts/package-winlator-android-wcp.sh"
+      - "tests/test-package-winlator-android-wcp.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winlator-android-arm64ec
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    name: Android ARM64EC Wine (Bionic)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Reject non-Android target configuration
+        run: |
+          set -euo pipefail
+          echo "Target: Android aarch64-linux-android35 (Bionic)"
+          echo "Windows PE architectures: ARM64EC, AArch64, i386"
+          echo "Output policy: Winlator component only; no Linux runtime/release."
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h
+
+      - name: Checkout pinned Proton/Wine source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          submodules: false
+
+      - name: Initialize pinned Wine submodule
+        run: git submodule update --init --depth 1 wine
+
+      - name: Checkout Android Wine build reference
+        uses: actions/checkout@v4
+        with:
+          repository: DeadFallen/proton-wine-test-packager
+          ref: proton_11.0-android1
+          path: android-reference
+
+      - name: Install host build dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential git wget curl unzip flex bison gettext autoconf automake \
+            libtool pkg-config mingw-w64 gcc-multilib g++-multilib zstd \
+            libfreetype6-dev libfreetype6-dev:i386 libpng-dev libpng-dev:i386 \
+            zlib1g-dev zlib1g-dev:i386 file xz-utils
+
+      - name: Download Android TermuxFS target dependencies
+        run: |
+          mkdir -p "$HOME/termuxfs/aarch64"
+          cd "$HOME/termuxfs/aarch64"
+          wget -q https://github.com/GameNative/termux-on-gha/releases/download/build-20260218/termuxfs-aarch64.tar
+          tar -xf termuxfs-aarch64.tar
+
+      - name: Install Android NDK r27d
+        run: |
+          mkdir -p "$HOME/Android/Sdk/ndk"
+          cd "$HOME/Android/Sdk/ndk"
+          wget -q https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          unzip -q android-ndk-r27d-linux.zip
+          mv android-ndk-r27d 27.3.13750724
+
+      - name: Install LLVM-MinGW
+        run: |
+          mkdir -p "$HOME/toolchains"
+          cd "$HOME/toolchains"
+          wget -q https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+          tar -xf llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+
+      - name: Apply Android reference patches
+        run: |
+          bash scripts/apply-android-reference-patches.sh
+          cp -a android-reference/build-scripts wine/
+          cp -a android-reference/android wine/
+
+      - name: Apply Winlator ARM64EC compatibility fixes
+        run: bash scripts/port-android-arm64ec-winlator-fixes.sh
+
+      - name: Prepare Android-only build configuration
+        run: bash scripts/prepare-android-arm64ec-build.sh
+
+      - name: Generate Wine build system
+        working-directory: wine
+        run: ./autogen.sh
+
+      - name: Build native Wine configure helpers
+        working-directory: wine
+        run: bash build-scripts/build-step0.sh
+
+      - name: Configure Android ARM64EC Wine
+        working-directory: wine
+        run: bash build-scripts/build-step-arm64ec.sh --build-sysvshm --configure
+
+      - name: Build and install Android ARM64EC Wine
+        working-directory: wine
+        run: bash build-scripts/build-step-arm64ec.sh --build --install
+
+      - name: Validate Android-only runtime tree
+        run: |
+          set -euo pipefail
+          OUT="$HOME/compiled-files-aarch64"
+          test -x "$OUT/bin/wine"
+          test -x "$OUT/bin/wineserver"
+          test -f "$OUT/lib/wine/aarch64-unix/ntdll.so"
+          test -f "$OUT/lib/wine/aarch64-windows/ntdll.dll"
+          test -f "$OUT/lib/wine/i386-windows/ntdll.dll"
+          test -f "$OUT/share/wine/wine.inf"
+          test -L "$OUT/bin/wine"
+          test "$(readlink "$OUT/bin/wine")" = "../lib/wine/aarch64-unix/wine"
+
+          interp="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
+          test "$interp" = "/system/bin/linker64"
+          readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -q AArch64
+
+          # The build sysroot is TermuxFS, but runtime libraries come from the
+          # Winlator ImageFs. Reject binaries that still point at the build host.
+          RUNTIME_LIBDIR="/data/data/com.winlator.cmod/files/imagefs/usr/lib"
+          for elf in "$OUT/lib/wine/aarch64-unix/wine" "$OUT/bin/wineserver"; do
+            readelf -d "$elf" | grep -Fq "$RUNTIME_LIBDIR" || {
+              echo "Missing Winlator runtime RUNPATH in $elf" >&2
+              readelf -d "$elf" | grep -E 'RPATH|RUNPATH' >&2 || true
+              exit 1
+            }
+          done
+
+          if find "$OUT/lib/wine" -maxdepth 1 -type d \\
+              \( -name 'x86_64-unix' -o -name 'i386-unix' \) | grep -q .; then
+            echo "Desktop Linux Unix runtime leaked into Android output" >&2
+            exit 1
+          fi
+
+          while IFS= read -r -d '' elf; do
+            if file -b "$elf" | grep -q ELF; then
+              if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
+                echo "Non-Bionic/Termux dependency found: $elf" >&2
+                exit 1
+              fi
+            fi
+          done < <(find "$OUT/bin" "$OUT/lib/wine" -type f -print0)
+
+          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
+            echo "Linux/glibc dependency found in Android Wine loader" >&2
+            exit 1
+          fi
+
+          mkdir -p android-runtime
+          cp -a "$OUT/." android-runtime/
+          {
+            echo "Target: Android aarch64-linux-android35 (Bionic)"
+            echo "Windows PE architectures: ARM64EC, AArch64, i386"
+            echo "Wine source: $(git -C wine rev-parse HEAD)"
+            echo "Proton source: $(git rev-parse HEAD)"
+            echo "Android reference: $(git -C android-reference rev-parse HEAD)"
+            echo "Runtime payload: Android only; no desktop Linux Unix runtime"
+            echo "Package target: Winlator Proton WCP (XZ tar) with pinned Android Bionic ARM64EC Wine 11 prefix"
+          } > android-runtime-build-info.txt
+
+      - name: Fetch and validate pinned Android Bionic ARM64EC Wine 11 prefix
+        run: |
+          set -euo pipefail
+          PREFIX_ROOT="$RUNNER_TEMP/bionic-prefix-root"
+          PREFIX_SOURCE="$RUNNER_TEMP/bionic-prefix-source"
+          PREFIX_ARCHIVE="$RUNNER_TEMP/prefixPack-arm64ec-11.txz"
+          PREFIX_COMMIT="6286ac456e4a8376e053ce1ce4f565bd37cc4af4"
+          mkdir -p "$PREFIX_ROOT"
+          wget -q "https://raw.githubusercontent.com/GameNative/bionic-prefix-files/$PREFIX_COMMIT/prefixPack-arm64ec-11.txz" -O "$PREFIX_ARCHIVE"
+          xz -t "$PREFIX_ARCHIVE"
+          tar -tJf "$PREFIX_ARCHIVE" | grep -Fxq '.wine/system.reg'
+          tar -tJf "$PREFIX_ARCHIVE" | grep -Fxq '.wine/user.reg'
+          tar -xJf "$PREFIX_ARCHIVE" -C "$PREFIX_ROOT"
+          test -f "$PREFIX_ROOT/.wine/system.reg"
+          test -f "$PREFIX_ROOT/.wine/user.reg"
+          mv "$PREFIX_ROOT/.wine" "$PREFIX_SOURCE"
+          {
+            echo "prefix_source=GameNative/bionic-prefix-files"
+            echo "prefix_commit=$PREFIX_COMMIT"
+            echo "prefix_archive=prefixPack-arm64ec-11.txz"
+            echo "prefix_sha256=$(sha256sum "$PREFIX_ARCHIVE" | cut -d' ' -f1)"
+            echo "prefix_abi=Android Bionic ARM64EC"
+            echo "prefix_wine_generation=Wine 11.x baseline"
+          } > "$RUNNER_TEMP/prefix-build-info.txt"
+
+      - name: Package Winlator Proton WCP
+        run: |
+          set -euo pipefail
+          bash scripts/package-winlator-android-wcp.sh \
+            "$GITHUB_WORKSPACE/android-runtime" \
+            "$RUNNER_TEMP/bionic-prefix-source" \
+            "$GITHUB_WORKSPACE/proton-11-19.2-arm64ec.wcp" \
+            "$GITHUB_WORKSPACE/android-runtime-build-info.txt" \
+            "$RUNNER_TEMP/prefix-build-info.txt"
+
+      - name: Upload final Winlator Proton WCP
+        uses: actions/upload-artifact@v4
+        with:
+          name: proton-11-19.2-arm64ec-winlator-wcp
+          path: |
+            proton-11-19.2-arm64ec.wcp
+            proton-11-19.2-arm64ec.wcp.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Android runtime tree for WCP packaging stage
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64ec-runtime-internal
+          path: |
+            android-runtime/
+            android-runtime-build-info.txt
+            android-patch-application.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Preserve diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64ec-build-diagnostics
+          path: |
+            android-patch-application.txt
+            wine/config.log
+            wine/config.status
+          if-no-files-found: warn
+          retention-days: 7
