@@ -86,6 +86,9 @@ jobs:
       - name: Apply Winlator ARM64EC compatibility fixes
         run: bash scripts/port-android-arm64ec-winlator-fixes.sh
 
+      - name: Harden Android ESYNC shared memory
+        run: bash scripts/port-android-esync-bionic-fixes.sh
+
       - name: Prepare Android-only build configuration
         run: bash scripts/prepare-android-arm64ec-build.sh
 
@@ -94,6 +97,7 @@ jobs:
           bash tests/test-prepare-android-arm64ec-build.sh
           bash tests/test-validate-android-runtime-tree.sh
           bash tests/test-preserve-android-debug-symbols.sh
+          bash tests/test-android-esync-memory.sh
 
       - name: Generate Wine build system
         working-directory: wine
