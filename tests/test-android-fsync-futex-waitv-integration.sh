@@ -90,6 +90,8 @@ for required in (
     "obj->shm_idx = shm_idx;",
     "wait_keys[i] = obj->type && obj->shm_idx ? obj->shm_idx : WINE_FSYNC_WAITV_NO_KEY;",
     "futex_wait_multiple( futexes, waitcount, wait_keys,",
+    "wait_keys[i] = WINE_FSYNC_WAITV_NO_KEY;",
+    "keys[1] = WINE_FSYNC_WAITV_NO_KEY;",
     "do_single_wait( &mutex->tid, current, obj->shm_idx,",
     "do_single_wait( &event->signaled, 0, obj->shm_idx,",
 ):
