@@ -53,6 +53,8 @@
 - [x] FEXCore version picker получает установленные профили через `ContentsManager`; это отдельный Winlator content/runtime mechanism, не часть Proton package.
 
 **Важно:** исходники Winlator branch `5.0` по-прежнему указывают `2611` как default package. Пользователь сообщил, что в установленном Winlator фактически использует FEXCore `2612`; это отдельная runtime-версия и её нужно считать целевой для дальнейшего аудита. Сам номер `2612` пока не подтверждён выгрузкой runtime metadata/бинарников с устройства и не доказывает конкретный FEX commit.
+- [x] Сверен upstream release diff `FEX-2611..FEX-2612` (154 commits). Для Proton/Winlator особенно важны изменения FEX 2612: `SyscallExit()` теперь явно очищает `clear_child_tid` и делает `FUTEX_WAKE`; добавлен synchronous-exception handler; ARM64EC frontend хранит duplicated Windows thread handle для suspend/context operations и освобождает его при thread teardown; удалён старый FEX-only `CONTEXT_ARM64_FEX_YMMSTATE` flag. Это зоны ABI/thread/exception интеграции, а не доказанные дефекты.
+- [ ] Сопоставить перечисленные FEX 2612 ARM64EC/thread/exception изменения с pinned Wine `d234818bb65b8dd15b5225025cc4f38839543b07` и Winlator bridge; отдельно проверить, что старый Wine не полагается на FEX YMMSTATE flag и корректно работает с обновлённым thread context lifecycle.
 
 Остаётся проверить на целевом устройстве:
 - [ ] Для установленного FEXCore `2612` получить фактическую runtime metadata/commit/build и fingerprint загруженных бинарников; не подменять пользовательскую установленную версию default package `2611` из исходников.
