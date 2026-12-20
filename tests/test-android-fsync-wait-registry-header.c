@@ -99,8 +99,8 @@ static void test_selective_wake(struct shared_test *shared)
         if (!children[i])
         {
             struct wine_fsync_waitv_entry entries[2] = {
-                { &shared->words[i][0], 0, 100 + i },
-                { &shared->words[i][1], 0, 200 + i }
+                { &shared->words[i][0], 0, 100 + i * 1024 },
+                { &shared->words[i][1], 0, 200 + i * 1024 }
             };
             struct timespec deadline;
             int result;
@@ -150,7 +150,7 @@ static void test_selective_wake(struct shared_test *shared)
     for (i = 1; i < 8; ++i)
     {
         __atomic_store_n(&shared->words[i][1], 1, __ATOMIC_SEQ_CST);
-        check(wine_fsync_waitv_wake(&shared->registry, 200 + i, INT_MAX) == 1,
+        check(wine_fsync_waitv_wake(&shared->registry, 200 + i * 1024, INT_MAX) == 1,
               "second object wake selects its own waiter");
     }
 
