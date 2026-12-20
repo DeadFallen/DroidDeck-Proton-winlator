@@ -1,6 +1,6 @@
 # Android ARM64EC port audit for Winlator
 
-Status: migration audit only. No Android build has been claimed as successful.
+Status: the Android Bionic ARM64EC runtime and Winlator WCP have been built successfully in CI. Device startup remains blocked by an early `ntdll.so` SIGBUS reproduced with both PanVK and the system Mali driver.
 
 ## Baseline
 
@@ -71,7 +71,7 @@ The 80-patch Android reference series was checked sequentially against the pinne
 
 The reference repository `DeadFallen/proton-wine-test-packager` is a fork of `AndreVto/proton-wine` (Wine 11.0 Android reference). A successful configure experiment there is not a configure/build result for the exact DroidDeck-Proton 11-19.2 source. It will be used only to transfer verified toolchain and packaging techniques after compatibility review. No WCP from that reference branch is a valid 11-19.2 deliverable.
 
-Next work is to finish static runtime-payload validation, then obtain explicit approval before dispatching the manual full Android Wine/Proton runtime build. The Wine submodule pointer and existing Proton patch tiers must remain intact.
+The runtime and WCP have since been built in workflow [50608058071](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/50608058071). The WCP imported and created a container on the Redmi 14C, but Wine exits during early startup with SIGBUS in `ntdll.so`. The Wine submodule pointer and Proton patch tiers remain intact. The next step is to symbolize the crash using a separate DWARF artifact; do not launch another full build until the fast diagnostics tests pass.
 
 ## Winlator-specific semantic review of patch conflicts
 
