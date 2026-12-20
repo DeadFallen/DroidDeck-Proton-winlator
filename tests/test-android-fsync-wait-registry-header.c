@@ -125,6 +125,40 @@ static void test_selective_wake(struct shared_test *shared)
     }
     check(attempt < 2000, "all waiters registered their keys");
 
+    /* Force a wake without changing an object; wait-any must not report index 0. */
+    {
+        unsigned int word, slot_index = WINE_FSYNC_WAITV_SLOTS;
+        uint32_t expected_word;
+        for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+        {
+            uint64_t used = __atomic_load_n(&shared->registry.used[word], __ATOMIC_ACQUIRE);
+            if (used)
+            {
+                slot_index = word * 64 + (unsigned int)__builtin_ctzll(used);
+                break;
+            }
+        }
+        check(slot_index < WINE_FSYNC_WAITV_SLOTS, "find slot for spurious wake test");
+        expected_word = __atomic_load_n(&shared->registry.slots[slot_index].futex_word,
+                                        __ATOMIC_ACQUIRE);
+        check(!(expected_word & 1), "waiter slot is armed before spurious wake");
+        check(__atomic_compare_exchange_n(&shared->registry.slots[slot_index].futex_word,
+                                           &expected_word, expected_word | 1, 0,
+                                           __ATOMIC_ACQ_REL, __ATOMIC_RELAXED),
+              "mark waiter slot for spurious wake");
+        wine_fsync_waitv_futex_wake(&shared->registry.slots[slot_index].futex_word, 1);
+        for (attempt = 0; attempt < 2000; ++attempt)
+        {
+            uint32_t current = __atomic_load_n(&shared->registry.slots[slot_index].futex_word,
+                                               __ATOMIC_ACQUIRE);
+            if (!(current & 1) && current != (expected_word | 1)) break;
+            usleep(1000);
+        }
+        check(attempt < 2000, "waiter re-arms after spurious wake");
+        check(waitpid(children[0], &status, WNOHANG) == 0,
+              "spurious wake does not complete wait-any");
+    }
+
     __atomic_store_n(&shared->words[0][0], 1, __ATOMIC_SEQ_CST);
     check(wine_fsync_waitv_wake(&shared->registry, 100, INT_MAX) == 1,
           "object wake selects exactly one waiter");
