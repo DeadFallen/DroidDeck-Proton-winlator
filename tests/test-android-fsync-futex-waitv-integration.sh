@@ -53,32 +53,35 @@ check_registry() {
   echo "PASS: selective waiter registry lifecycle and object-key wiring"
 }
 
-check_hooks() {
-  if [[ "$(grep -c 'android_fsync_notify_waiters' "$SERVER")" -lt 3 ]]; then
-    echo "server event/abandoned-mutex notification hooks are incomplete" >&2
-    exit 1
-  fi
-  grep -A6 -F 'static inline int futex_wake(' "$NTDLL" | grep -Fq 'android_fsync_notify_waiters( shm_idx, val );'
+check_hooks_server() {
+  local count
+  count="$(grep -c 'android_fsync_notify_waiters' "$SERVER" || true)"
+  [[ "$count" -ge 3 ]] || { echo "server notifier definition/call count: $count" >&2; exit 1; }
+  echo "PASS: wineserver event and abandoned-mutex notifier hooks"
+}
+
+check_hooks_ntdll() {
+  grep -A8 -F 'static inline int futex_wake(' "$NTDLL" | grep -Fq 'android_fsync_notify_waiters( shm_idx, val );'
   grep -Fq 'futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );' "$NTDLL"
   grep -Fq 'futex_wake( &event->signaled, INT_MAX, obj.shm_idx );' "$NTDLL"
   grep -Fq 'futex_wake( &mutex->tid, INT_MAX, obj.shm_idx );' "$NTDLL"
+  echo "PASS: ntdll object-specific wake hooks"
+}
+
+check_wiring() {
   python3 - "$NTDLL" <<'PY'
 import pathlib
 import re
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-
 def calls(name):
     return [m.start() for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\\s*\\(", source)]
 
-# One declaration plus two wait-all calls and one wait-any call.
 if len(calls("futex_wait_multiple")) != 4:
     raise SystemExit("ntdll futex_wait_multiple declaration/call-site count mismatch")
-# One declaration plus semaphore, event set/pulse, and mutex release.
 if len(calls("futex_wake")) != 5:
     raise SystemExit("ntdll futex_wake declaration/call-site count mismatch")
-# One declaration plus both wait-all paths.
 if len(calls("do_single_wait")) != 3:
     raise SystemExit("ntdll do_single_wait declaration/call-site count mismatch")
 
@@ -92,10 +95,8 @@ for required in (
 ):
     if required not in source:
         raise SystemExit("missing ntdll FSYNC key propagation: " + required)
-
 print("PASS: all ntdll wait/wake call sites carry the expected FSYNC object keys")
 PY
-  echo "PASS: object-specific wake hooks and ntdll call-site wiring"
 }
 
 check_no_drm() {
@@ -166,13 +167,17 @@ PY
 case "$CHECK" in
   layout) check_layout ;;
   registry) check_registry ;;
-  hooks) check_hooks ;;
+  hooks|hooks-server) check_hooks_server ;;
+  hooks-ntdll) check_hooks_ntdll ;;
+  wiring) check_wiring ;;
   no-drm) check_no_drm ;;
   compile) check_compile_helper ;;
   all)
     check_layout
     check_registry
-    check_hooks
+    check_hooks_server
+    check_hooks_ntdll
+    check_wiring
     check_no_drm
     check_compile_helper
     ;;
