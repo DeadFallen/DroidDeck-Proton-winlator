@@ -192,7 +192,7 @@ static int android_futex_wait_multiple( const struct futex_waitv *futexes, int c
     struct wine_fsync_waitv_entry entries[WINE_FSYNC_WAITV_KEYS];
     int i, ret;
 
-    if (!keys || count < 1 || count > WINE_FSYNC_WAITV_KEYS)
+    if (!keys || count < 1 || count > (int)WINE_FSYNC_WAITV_KEYS)
     {
         errno = EINVAL;
         return -1;
@@ -216,9 +216,9 @@ static int android_futex_wait_multiple( const struct futex_waitv *futexes, int c
     return ret;
 }
 
-static void android_fsync_notify_waiters(unsigned int shm_idx)
+static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
 {
-    wine_fsync_waitv_wake( waitv_registry, shm_idx, INT_MAX );
+    wine_fsync_waitv_wake( waitv_registry, shm_idx, max_wake );
     if (__atomic_load_n( &waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE ))
     {
         uint32_t *sequence = get_shm( 0 );
