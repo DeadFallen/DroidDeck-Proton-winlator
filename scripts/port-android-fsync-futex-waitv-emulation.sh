@@ -381,9 +381,8 @@ static int android_futex_wait_multiple( const struct futex_waitv *futexes, int c
 
         if (end && clock_id == CLOCK_REALTIME) operation |= FUTEX_CLOCK_REALTIME;
         ret = syscall( __NR_futex, sequence, operation, expected, end, NULL, FUTEX_BITSET_MATCH_ANY );
-        if (ret == -1 && errno == ETIMEDOUT) return -1;
-        if (ret == -1 && errno != EAGAIN && errno != EINTR) return -1;
-        /* Wake, EAGAIN, and EINTR all require a fresh vector scan. */
+        if (ret == -1 && errno != EAGAIN) return -1;
+        /* A sequence mismatch requires a fresh vector scan; preserve EINTR. */
     }
 }
 #endif
