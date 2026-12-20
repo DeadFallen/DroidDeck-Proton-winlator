@@ -304,3 +304,12 @@ flowchart TD
 - FEX 2612 Module.cpp: https://github.com/FEX-Emu/FEX/blob/76adaa0f69d5534cd4d6978983d3a165ae39242c/Source/Windows/ARM64EC/Module.cpp
 - FEX 2612 Handle.h: https://github.com/FEX-Emu/FEX/blob/76adaa0f69d5534cd4d6978983d3a165ae39242c/Source/Windows/Common/Handle.h
 - Wine 11.19 signal_arm64ec.c: https://github.com/The412Banner/proton-wine/blob/d234818bb65b8dd15b5225025cc4f38839543b07/dlls/ntdll/signal_arm64ec.c
+
+
+#### Уточнение по cross-process terminate: подтверждён путь через Wine server
+
+- [x] Проверен pinned Wine `server/process.c`: server-side `terminate_process()` проходит по thread list и вызывает `kill_thread(thread, 1)` для каждого живого потока.
+- [x] Проверен pinned Wine `server/thread.c`: при violent death `kill_thread()` вызывает `send_thread_signal(thread, SIGQUIT)`, затем выполняет server cleanup. Этот путь не проходит через пользовательскую обёртку ARM64EC `NtTerminateProcess` в завершаемом процессе, следовательно FEX `ProcessTerm` callback там не запускается.
+- [x] Это подтверждает, что cross-process gap из комментария FEX 2612 реален именно в Wine 11.19 server termination path, а не только теоретически описан upstream.
+- [ ] Возможный вариант дальнейшего исследования — Wine-side coordinated termination notification до SIGQUIT. Нельзя просто вызывать FEX cleanup callback из асинхронного signal handler: FEX cleanup использует mutexes, NtQuery/Nt* calls и освобождение shared state, что требует отдельного безопасного execution context и проверки гонок.
+- [ ] До разработки патча определить, можно ли в Wine server protocol добавить предварительный client-side shutdown handshake, и что делать с зависшим/неотвечающим процессом. Не задерживать обязательное завершение процесса бесконечно ради callback.
