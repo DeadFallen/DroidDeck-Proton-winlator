@@ -38,7 +38,7 @@ int esync_init(void)
     if ((shm_fd = memfd_create( "droiddeck-esync", MFD_CLOEXEC )) == -1)
         return 0;
     free_words = 64;
-    if (!(free_map = malloc( free_words * sizeof(uint64_t) )) || !map_chunk( 0 ))
+    if (!(free_map = malloc( free_words * sizeof(*free_map) )) || !map_chunk( 0 ))
     {
         free( free_map );
         free_map = NULL;
@@ -47,7 +47,7 @@ int esync_init(void)
         shm_fd = -1;
         return 0;
     }
-    memset( free_map, 0xff, free_words * sizeof(uint64_t) );
+    memset( free_map, 0xff, free_words * sizeof(*free_map) );
     return 1;
 }
 EOF
