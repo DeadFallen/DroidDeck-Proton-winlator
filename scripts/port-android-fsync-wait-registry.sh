@@ -245,10 +245,24 @@ static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake);
 #endif
 
 """
-anchor = "static inline int futex_wait_multiple("
-if anchor not in text:
-    raise SystemExit("ntdll futex_wait_multiple wrapper not found")
-text = text.replace(anchor, prototype + anchor, 1)
+old_prototype = """#ifdef __ANDROID__
+static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
+                                        const struct timespec64 *end, clockid_t clock_id );
+static void android_fsync_notify_waiters(void);
+#endif
+
+"""
+new_prototype = """#ifdef __ANDROID__
+static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
+                                        const uint32_t *keys, const struct timespec64 *end,
+                                        clockid_t clock_id );
+static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake);
+#endif
+
+"""
+if old_prototype not in text:
+    raise SystemExit("old Android FSYNC forward declarations not found")
+text = text.replace(old_prototype, new_prototype, 1)
 
 new_wait_multiple = """static inline int futex_wait_multiple( const struct futex_waitv *futexes, int count,
         const uint32_t *keys, const struct timespec64 *end, clockid_t clock_id )
