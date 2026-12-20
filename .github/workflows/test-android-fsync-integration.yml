@@ -70,8 +70,14 @@ jobs:
       - name: Validate selective waiter registry wiring
         run: bash tests/test-android-fsync-futex-waitv-integration.sh registry "$PWD/wine"
 
-      - name: Validate object-specific wake hooks
-        run: bash tests/test-android-fsync-futex-waitv-integration.sh hooks "$PWD/wine"
+      - name: Validate wineserver event notification hooks
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh hooks-server "$PWD/wine"
+
+      - name: Validate ntdll object-specific wake hooks
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh hooks-ntdll "$PWD/wine"
+
+      - name: Validate ntdll wait-key propagation and call sites
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh wiring "$PWD/wine"
 
       - name: Verify no DRM syncobj dependencies
         run: bash tests/test-android-fsync-futex-waitv-integration.sh no-drm "$PWD/wine"
