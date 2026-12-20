@@ -100,6 +100,7 @@
 - [x] FSYNC integration validation workflow прошёл все структурные проверки и standalone tests (run 50660333096).
 - [x] Compile-only Android ARM64EC workflow успешно собрал `server/fsync.o` и `dlls/ntdll/unix/fsync.o` на актуальном source state (run 50661742187, attempt 2).
 - [x] Повторная compile-only проверка актуального FSYNC source state успешно собрала оба объекта `server/fsync.o` и `dlls/ntdll/unix/fsync.o` (run 50666583268).
+- [x] Compile-only job повторён после расширения regression tests и успешно собрал оба Wine FSYNC объекта на том же production source state (run 50667741346, commit 76578b8).
 - [x] Повторный integration workflow на коммите с slot-reuse regression tests прошёл все source transformations, shared-memory/wake wiring checks, no-DRM checks, extracted helper compile и standalone tests (run 50667741333, commit 76578b8).
 - [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics. Отдельно добавлен runtime harness для APC/no-key sequence fallback; он прошёл (run 50666583293).
 - [ ] Проверить registry slot reuse, stale wake, generation/owner validation, dead waiter cleanup и spurious wake retry.
