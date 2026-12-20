@@ -37,7 +37,7 @@ done
 }
 
 if [[ "${WCP_SKIP_ELF_CHECK:-0}" != "1" ]]; then
-  interp="$(readelf -l "$ANDROID_TREE/bin/wine" | sed -n 's/.*Requesting program interpreter: \\(.*\\)]/\\1/p')"
+  interp="$(readelf -l "$ANDROID_TREE/bin/wine" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
   [[ "$interp" == "/system/bin/linker64" ]] || {
     echo "Expected Android Bionic interpreter /system/bin/linker64, got: $interp" >&2
     exit 1
@@ -60,13 +60,13 @@ if [[ "${WCP_SKIP_ELF_CHECK:-0}" != "1" ]]; then
   done
   while IFS= read -r -d '' elf; do
     if file -b "$elf" | grep -q "ELF"; then
-      if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
+      if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
         echo "Non-Bionic or Termux absolute dependency found in $elf" >&2
         exit 1
       fi
     fi
   done < <(find "$ANDROID_TREE/bin" "$ANDROID_TREE/lib" -type f -print0)
-  if readelf -d "$ANDROID_TREE/bin/wine" | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
+  if readelf -d "$ANDROID_TREE/bin/wine" | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
     echo "Linux/glibc or Termux absolute dependency path found in Wine loader" >&2
     exit 1
   fi
@@ -92,7 +92,7 @@ while IFS= read -r -d '' link; do
   esac
 done < <(find "$WORK/.wine" -type l -print0)
 
-if find "$WORK/.wine" -type l -printf '%l\\n' | grep -Eq 'lib/wine|compiled-files-aarch64|/home/runner/|/data/data/com\\.termux/'; then
+if find "$WORK/.wine" -type l -printf '%l\n' | grep -Eq 'lib/wine|compiled-files-aarch64|/home/runner/|/data/data/com\.termux/'; then
   echo "Build-tree symlinks remain in the Wine prefix" >&2
   exit 1
 fi
@@ -120,7 +120,7 @@ profile = {
     "files": [],
     "wine": {"binPath": "bin", "libPath": "lib", "prefixPack": "prefixPack.txz"}
 }
-profile_path.write_text(json.dumps(profile, indent=2) + "\\n", encoding="utf-8")
+profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
 info = {
     "product": "DroidDeck-Proton",
     "version": "11-19.2",
@@ -136,7 +136,7 @@ if android_info_path and android_info_path.is_file():
     info["android_build_info"] = android_info_path.read_text(encoding="utf-8")
 if prefix_info_path and prefix_info_path.is_file():
     info["prefix_build_info"] = prefix_info_path.read_text(encoding="utf-8")
-(pathlib.Path(profile_path.parent) / "build-info.json").write_text(json.dumps(info, indent=2) + "\\n", encoding="utf-8")
+(pathlib.Path(profile_path.parent) / "build-info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 PY
 
 echo "Creating final Winlator WCP with bounded XZ parallelism..."
