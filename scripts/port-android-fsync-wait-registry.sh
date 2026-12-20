@@ -283,13 +283,13 @@ text = replace_once(
     """struct fsync
 {
     enum fsync_type type;
-    void *shm;
+    void *shm;              /* pointer to shm section */
 };""",
     """struct fsync
 {
     enum fsync_type type;
     unsigned int shm_idx;
-    void *shm;
+    void *shm;              /* pointer to shm section */
 };""",
     "ntdll fsync object structure",
 )
