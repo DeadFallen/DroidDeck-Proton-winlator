@@ -351,7 +351,7 @@ new_single_wait = """static NTSTATUS do_single_wait( int *addr, int val, unsigne
             return STATUS_USER_APC;
 
         futex_vector_set( &futexes[1], apc_futex, 0 );
-        keys[1] = alert_fd >= 0 ? (uint32_t)alert_fd : WINE_FSYNC_WAITV_NO_KEY;
+        keys[1] = alert_fd > 0 ? (uint32_t)alert_fd : WINE_FSYNC_WAITV_NO_KEY;
         ret = futex_wait_multiple( futexes, 2, keys, end, clock_id );
 
         if (__atomic_load_n( apc_futex, __ATOMIC_SEQ_CST ))
@@ -394,7 +394,7 @@ text = replace_once(
     text,
     """                futex_vector_set( &futexes[i++], ntdll_get_thread_data()->fsync_apc_futex, 0 );
 """,
-    """                wait_keys[i] = ntdll_get_thread_data()->alert_fd >= 0 ?
+    """                wait_keys[i] = ntdll_get_thread_data()->alert_fd > 0 ?
                                (uint32_t)ntdll_get_thread_data()->alert_fd : WINE_FSYNC_WAITV_NO_KEY;
                 futex_vector_set( &futexes[i++], ntdll_get_thread_data()->fsync_apc_futex, 0 );
 """,
