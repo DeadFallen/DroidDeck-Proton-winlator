@@ -61,7 +61,7 @@
 
 - [x] Сопоставлены две точки подключения: WoW64 CPU DLL через `HODLL` и ARM64EC DLL через `load_arm64ec_module()`.
 - [x] Сопоставлены Wine 11.19 callback names с upstream FEX `libwow64fex.def` и `libarm64ecfex.def`; source-level symbol sets совпадают по используемым Wine entry points.
-- [x] Подтверждено, что FEX ARM64EC `ProcessInit()` получает Wine syscall dispatcher и динамические syscall IDs из ntdll; для non-Wine fallback получает syscall IDs из экспортов ntdll.
+- [x] Подтверждено, что FEX ARM64EC `ProcessInit()` получает Wine syscall dispatcher и динамические syscall IDs из ntdll; для non-Wine fallback получает syscall IDs из экспортов ntdll. Wine `load_ntdll_functions()` назначает `__wine_syscall_dispatcher` и `__wine_unix_call_dispatcher`; для ARM64EC перенаправляет Unix dispatcher на ARM64EC entry point. FEX читает оба интерфейса и использует прямой trampoline для Unix calls.
 - [x] Source-level mapping thread/context найден: Wine вызывает FEX `ProcessInit/ThreadInit/ThreadTerm`, а FEX связывает `CHPE_V2_CPU_AREA_INFO`, AMD64 context и FEX `InternalThreadState`.
 - [x] Подтверждено, что FEXCore preset environment variables передаются Winlator launcher в environment, а FEX ARM64EC module загружает конфигурацию из `_environ`.
 - [ ] Сравнить exports реального установленного FEXCore package `2611` с source definitions; текущая проверка upstream FEX `main` не доказывает совпадение бинарника package 2611.
