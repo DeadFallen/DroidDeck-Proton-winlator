@@ -1,0 +1,9 @@
+# Документация проекта
+
+- [FEX-Emu: roadmap оптимизации для Winlator / Redmi 14C](fex-redmi14c-optimization-roadmap.md) — архитектура FEX в текущем Proton, уже имеющиеся патчи, этапы аудита и оптимизации, критерии проверки.
+- [Android ARM64EC port audit](android-arm64ec-port-audit.md) — статус Android/Bionic-порта, совместимость патчей и требования к Winlator WCP.
+- [Android FSYNC futex emulation design](android-fsync-futex-emulation-design.md) — архитектура Android FSYNC без DRM timeline syncobj.
+- [Android patch compatibility](android-patch-compatibility.md) — проверка Android reference patch series на закреплённом Wine source.
+- [Winlator WCP](winlator-wcp.md) — требования к структуре и упаковке Winlator component archive.
+
+Статусы в документах различают наличие кода в исходниках и подтверждённую работу на Redmi 14C. Успешная CI-компиляция сама по себе не считается устройственной проверкой.
