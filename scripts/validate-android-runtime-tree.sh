@@ -45,6 +45,9 @@ interp="$(
 readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -Fq "AArch64" ||
     fail "Wine Unix loader is not AArch64"
 
+readelf -n "$OUT/lib/wine/aarch64-unix/ntdll.so" | grep -Eq "Build ID: [0-9a-f]+" ||
+    fail "ntdll.so is missing a stable ELF build ID required for crash-symbol correlation"
+
 winex11_dynamic="$(readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so")"
 grep -Fq "libandroid-sysvshm.so" <<<"$winex11_dynamic" ||
     fail "winex11.so does not depend on libandroid-sysvshm.so"
