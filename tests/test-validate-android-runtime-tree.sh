@@ -42,7 +42,7 @@ case "$mode" in
         case "$target" in
             *winex11.so)
                 echo " 0x00000001 (NEEDED) Shared library: [libandroid-sysvshm.so]"
-                echo " 0x0000001d (RUNPATH) Library runpath: [$ORIGIN/../..]"
+                echo " 0x0000001d (RUNPATH) Library runpath: [\\$ORIGIN/../..]"
                 ;;
             *wineserver|*/aarch64-unix/wine|*/bin/wine)
                 echo " 0x0000001d (RUNPATH) Library runpath: [/data/data/com.winlator.cmod/files/imagefs/usr/lib]"
@@ -72,15 +72,15 @@ esac
 MOCK_FILE
 chmod +x "$MOCK_BIN/file"
 
-PATH="$MOCK_BIN:$PATH" "$VALIDATOR" "$OUT"
+PATH="$MOCK_BIN:$PATH" bash "$VALIDATOR" "$OUT"
 
-if PATH="$MOCK_BIN:$PATH" MOCK_INTERP="/system/bin/linker" "$VALIDATOR" "$OUT" >"$TMP/bad-interpreter.log" 2>&1; then
+if PATH="$MOCK_BIN:$PATH" MOCK_INTERP="/system/bin/linker" bash "$VALIDATOR" "$OUT" >"$TMP/bad-interpreter.log" 2>&1; then
     echo "validator accepted an incorrect Android interpreter" >&2
     exit 1
 fi
 grep -Fq "expected /system/bin/linker64" "$TMP/bad-interpreter.log"
 
-if PATH="$MOCK_BIN:$PATH" MOCK_BAD_DEP="libc.so.6" "$VALIDATOR" "$OUT" >"$TMP/bad-dependency.log" 2>&1; then
+if PATH="$MOCK_BIN:$PATH" MOCK_BAD_DEP="libc.so.6" bash "$VALIDATOR" "$OUT" >"$TMP/bad-dependency.log" 2>&1; then
     echo "validator accepted a glibc dependency" >&2
     exit 1
 fi
