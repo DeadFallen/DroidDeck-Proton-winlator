@@ -18,6 +18,32 @@ for path in (step0, arm64ec):
 s0 = step0.read_text(encoding="utf-8")
 s = arm64ec.read_text(encoding="utf-8")
 
+# Preserve minimal DWARF for the native Android side so device tombstones can
+# be symbolized. Keep the Windows PE cross-build optimized without debug bloat.
+port_root = 'PORT_ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"'
+if port_root not in s:
+    shebang = "#!/bin/bash\n"
+    if not s.startswith(shebang):
+        raise SystemExit("unrecognized Android build-script shebang")
+    s = s.replace(shebang, shebang + "\n" + port_root + "\n", 1)
+
+old_c_opts = 'export C_OPTS="-g0 -O2 -Wno-declaration-after-statement -Wno-implicit-function-declaration -Wno-int-conversion -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES"'
+new_c_opts = old_c_opts.replace("-g0", "-g1", 1)
+if old_c_opts in s:
+    s = s.replace(old_c_opts, new_c_opts, 1)
+elif new_c_opts not in s:
+    raise SystemExit("unrecognized Android C_OPTS; refusing to build without debug line tables")
+if 'export CROSSCFLAGS="-g0 -O2"' not in s:
+    raise SystemExit("unexpected Windows PE CROSSCFLAGS; refusing to change PE debug policy")
+
+strip_anchor = '    echo "Stripping binaries with llvm-strip to shrink the tree..."'
+preserve_symbols = '    bash "$PORT_ROOT/scripts/preserve-android-debug-symbols.sh" "$OUTPUT_DIR" "$TOOLCHAIN/llvm-objcopy"\n' + strip_anchor
+if strip_anchor in s:
+    s = s.replace(strip_anchor, preserve_symbols, 1)
+elif 'preserve-android-debug-symbols.sh' not in s:
+    raise SystemExit("unrecognized Android strip block; refusing to discard symbols")
+
+
 # TermuxFS X11 headers redirect SysV SHM calls to libandroid_shm* symbols.
 # The reference shim only exported the POSIX names (shmget/shmat/shmdt/shmctl),
 # which leaves Winlator's winex11.so with unresolved libandroid_shmdt symbols.
