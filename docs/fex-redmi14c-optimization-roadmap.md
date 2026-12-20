@@ -104,6 +104,7 @@
 - [x] Compile-only Android ARM64EC workflow успешно собрал `server/fsync.o` и `dlls/ntdll/unix/fsync.o` на актуальном source state (run 50661742187, attempt 2).
 - [x] Повторная compile-only проверка актуального FSYNC source state успешно собрала оба объекта `server/fsync.o` и `dlls/ntdll/unix/fsync.o` (run 50666583268).
 - [x] Compile-only job повторён после расширения regression tests и успешно собрал оба Wine FSYNC объекта на том же production source state (run 50667741346, commit 76578b8).
+- [x] Последняя compile-only проверка после усиления function-specific server hook tests также успешно собрала `server/fsync.o` и `dlls/ntdll/unix/fsync.o` (run 50668277259, commit a7bbe11).
 - [x] Повторный integration workflow на коммите с slot-reuse regression tests прошёл все source transformations, shared-memory/wake wiring checks, no-DRM checks, extracted helper compile и standalone tests (run 50667741333, commit 76578b8).
 - [x] Усилена server hook validation: CI теперь проверяет, что `fsync_set_event()` и `fsync_abandon_mutex()` каждый вызывают notifier с собственным `shm_idx`; проверка прошла (run 50668277275, commit a7bbe11).
 - [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics. Отдельно добавлен runtime harness для APC/no-key sequence fallback; он прошёл (run 50666583293).
