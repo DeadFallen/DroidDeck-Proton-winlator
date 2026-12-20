@@ -54,14 +54,19 @@
 
 ## 3. Этап 1 — Proton/Wine ↔ FEX integration
 
-Статус: **[В ОЧЕРЕДИ]**, после фиксации этапа 0.
+Статус: **[ЧАСТИЧНО: source-level ABI mapping выполнен, device/runtime validation впереди]**.
 
-- [ ] Сопоставить Wine WoW64/ARM64EC entry points и callbacks с интерфейсом FEX, который реально использует Winlator.
-- [ ] Проверить передачу thread state, register/context state, stack и exception state между Wine и FEX.
+- [x] Сопоставлены две точки подключения: WoW64 CPU DLL через `HODLL` и ARM64EC DLL через `load_arm64ec_module()`.
+- [x] Сопоставлены Wine 11.19 callback names с upstream FEX `libwow64fex.def` и `libarm64ecfex.def`; source-level symbol sets совпадают по используемым Wine entry points.
+- [x] Подтверждено, что FEX ARM64EC `ProcessInit()` получает Wine syscall dispatcher и динамические syscall IDs из ntdll; для non-Wine fallback получает syscall IDs из экспортов ntdll.
+- [x] Source-level mapping thread/context найден: Wine вызывает FEX `ProcessInit/ThreadInit/ThreadTerm`, а FEX связывает `CHPE_V2_CPU_AREA_INFO`, AMD64 context и FEX `InternalThreadState`.
+- [x] Подтверждено, что FEXCore preset environment variables передаются Winlator launcher в environment, а FEX ARM64EC module загружает конфигурацию из `_environ`.
+- [ ] Сравнить exports реального установленного FEXCore package `2611` с source definitions; текущая проверка upstream FEX `main` не доказывает совпадение бинарника package 2611.
+- [ ] Проверить передачу thread state, register/context state, stack и exception state в runtime на Redmi 14C.
 - [ ] Проверить создание/завершение потоков, suspend/resume, signal delivery и возврат из обработчиков.
 - [ ] Проверить executable memory: mmap/mprotect, code-page permissions, self-modifying code и invalidation JIT-кода на границе Wine/FEX.
 - [ ] Проверить guest address-space assumptions, 32-bit address limits, shared mappings и поведение при нехватке адресного пространства.
-- [ ] Проверить syscall boundary: какие вызовы исполняются через FEX, какие идут напрямую из Wine/Bionic, и как обрабатываются ENOSYS/EPERM/EACCES.
+- [ ] Проверить syscall boundary в реальном процессе Winlator и обработку ENOSYS/EPERM/EACCES.
 - [ ] Искать glibc-only assumptions в нашем Wine/Proton port; не приписывать их автоматически FEX.
 
 Критерий готовности: документирован контракт интеграции, а тесты x86, x86-64 и ARM64EC/WoW64 проходят без потери контекста, SIGSYS/SIGBUS, зависаний и утечек.
