@@ -26,8 +26,9 @@ thread = root / "dlls/ntdll/unix/thread.c"
 configure = root / "configure.ac"
 mmdevapi = root / "dlls/mmdevapi/main.c"
 aaudio_makefile = root / "dlls/wineaaudio.drv/Makefile.in"
+opengl = root / "dlls/win32u/opengl.c"
 
-for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread, configure, mmdevapi, aaudio_makefile):
+for path in (loader, private, protocol, shm_utils, server_inproc, server_thread, ntdll_sync, pulse, keyboard, x11drv_h, x11drv_main, virtual, signal, thread, configure, mmdevapi, aaudio_makefile, opengl):
     if not path.is_file():
         raise SystemExit(f"missing expected Wine source file: {path}")
 
@@ -311,6 +312,64 @@ elif "Failed to create PulseAudio timer event" not in pulse_text:
     raise SystemExit("could not safely add WinePulse timer-event failure handling")
 pulse.write_text(pulse_text, encoding="utf-8")
 
+# Port the generic EGL/OpenGL fixes from the Android reference without its
+# unrelated native Android direct-present bridge.
+opengl_text = opengl.read_text(encoding="utf-8")
+if "#include <stdlib.h>" not in opengl_text:
+    include_anchor = "#include <dlfcn.h>\n"
+    if include_anchor not in opengl_text:
+        raise SystemExit("could not locate win32u OpenGL include insertion point")
+    opengl_text = opengl_text.replace(include_anchor, include_anchor + "#include <stdlib.h>\n", 1)
+
+old_egl_vars = "    const char *extensions, *env;\n"
+new_egl_vars = "    const char *extensions, *env, *library;\n"
+if old_egl_vars in opengl_text:
+    opengl_text = opengl_text.replace(old_egl_vars, new_egl_vars, 1)
+elif new_egl_vars not in opengl_text:
+    raise SystemExit("could not locate win32u EGL library selection variables")
+
+old_egl_load = '''    if (!(funcs->egl_handle = dlopen( SONAME_LIBEGL, RTLD_NOW | RTLD_GLOBAL )))
+    {
+        ERR( "Failed to load %s: %s\\n", SONAME_LIBEGL, dlerror() );
+        return FALSE;
+    }
+'''
+new_egl_load = '''    library = getenv( "WINE_EGL_LIBRARY" );
+    if (!library || !*library) library = SONAME_LIBEGL;
+    if (!(funcs->egl_handle = dlopen( library, RTLD_NOW | RTLD_GLOBAL )))
+    {
+        ERR( "Failed to load EGL library %s: %s\\n", library, dlerror() );
+        return FALSE;
+    }
+'''
+if old_egl_load in opengl_text:
+    opengl_text = opengl_text.replace(old_egl_load, new_egl_load, 1)
+elif 'library = getenv( "WINE_EGL_LIBRARY" );' not in opengl_text:
+    raise SystemExit("could not safely add optional WINE_EGL_LIBRARY selection")
+
+old_make_current = '''    TRACE( "draw %s, read %s, context %p\\n", debugstr_opengl_drawable( draw ), debugstr_opengl_drawable( read ), context );
+
+    ret = funcs->p_eglMakeCurrent( egl->display, context ? draw->surface : EGL_NO_SURFACE, context ? read->surface : EGL_NO_SURFACE, context );
+'''
+new_make_current = '''    TRACE( "draw %s, read %s, context %p\\n", debugstr_opengl_drawable( draw ), debugstr_opengl_drawable( read ), context );
+
+    if (!funcs->p_eglBindAPI( EGL_OPENGL_API ))
+        return FALSE;
+
+    ret = funcs->p_eglMakeCurrent( egl->display, context ? draw->surface : EGL_NO_SURFACE, context ? read->surface : EGL_NO_SURFACE, context );
+'''
+if old_make_current in opengl_text:
+    opengl_text = opengl_text.replace(old_make_current, new_make_current, 1)
+elif "if (!funcs->p_eglBindAPI( EGL_OPENGL_API ))" not in opengl_text:
+    raise SystemExit("could not safely bind the OpenGL API before EGL make-current")
+
+old_texture_query = "                funcs->p_glGetIntegerv( GL_TEXTURE_2D, &prev_texture );"
+new_texture_query = "                funcs->p_glGetIntegerv( GL_TEXTURE_BINDING_2D, &prev_texture );"
+if old_texture_query in opengl_text:
+    opengl_text = opengl_text.replace(old_texture_query, new_texture_query, 1)
+elif new_texture_query not in opengl_text:
+    raise SystemExit("could not fix the invalid GL_TEXTURE_2D state query")
+opengl.write_text(opengl_text, encoding="utf-8")
 # Android's usable user virtual-address range is smaller than the generic
 # Linux 64-bit limit, and userfaultfd write-watch is not available to apps.
 virtual_text = virtual.read_text(encoding="utf-8")
@@ -530,6 +589,9 @@ required = {
     "thread context masks ARM64 PSTATE": "to->ctl.arm64_regs.pstate = from->Cpsr & cpsr_user_mask;" in thread_text,
     "Android AAudio configure and driver": "dnl **** Check for Android AAudio ****" in configure_text and "WINE_CONFIG_MAKEFILE(dlls/wineaaudio.drv)" in configure_text and "AAUDIO_LIBS" in aaudio_makefile_text,
     "WINE_AUDIO_DRIVER none override": "WINE_AUDIO_DRIVER explicitly disabled audio" in mmdevapi_text,
+    "Winlator EGL make-current binds OpenGL API": "if (!funcs->p_eglBindAPI( EGL_OPENGL_API ))" in opengl_text,
+    "Winlator EGL library can be explicitly selected": 'getenv( "WINE_EGL_LIBRARY" )' in opengl_text,
+    "Winlator GL texture query uses binding enum": "p_glGetIntegerv( GL_TEXTURE_BINDING_2D, &prev_texture )" in opengl_text,
 }
 missing = [name for name, present in required.items() if not present]
 if missing:
@@ -547,4 +609,5 @@ print("- ARM64 CPSR/PSTATE user-mask protections are present in pinned Wine")
 print("- Android FSYNC thread handle, ESYNC marker and DRM syncobj handoff are ported")
 print("- Android shared-memory temp path pointers use const-correct types")
 print("- WinePulse, core-X11 keyboard mapping, Android window atom and VA/writewatch limits are ported")
+print("- EGL API binding, explicit EGL library selection and GL texture-state query fixes are ported")
 PY
