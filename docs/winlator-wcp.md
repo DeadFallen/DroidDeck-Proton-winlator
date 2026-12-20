@@ -37,7 +37,7 @@ The component is a Wine runtime component, not a wrapper around a Linux Proton d
 ## Android runtime requirements
 
 - Target ABI: `aarch64-linux-android35` (Bionic), with ARM64EC, AArch64 and i386 Windows PE support.
-- The runtime tree must contain the separate `arm64ec-windows`, `aarch64-windows` and `i386-windows` PE builtin directories; the WCP packager explicitly rejects a missing ARM64EC `ntdll.dll`.
+- The Winlator container creator uses `aarch64-windows` for the ARM64 system32 builtins and `i386-windows` for WoW64 syswow64 builtins. The component packager requires both directories; the `arm64ec` identifier selects the ARM64EC Wine runtime, it is not a substitute for Winlator's `aarch64-windows` system32 directory.
 - The Wine loader must use `/system/bin/linker64`.
 - Runtime shared libraries are resolved from Winlator ImageFs:
   `/data/data/com.winlator.cmod/files/imagefs/usr/lib`.
