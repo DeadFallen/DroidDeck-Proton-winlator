@@ -17,6 +17,8 @@ on:
       - "tests/test-android-fsync-futex-waitv.c"
       - "tests/test-android-fsync-futex-waitv-integration.sh"
       - "tests/test-android-fsync-futex-waitv.sh"
+      - "tests/test-android-fsync-wait-registry.sh"
+      - "tests/test-android-fsync-wait-registry-header.c"
   workflow_dispatch:
 
 permissions:
@@ -59,8 +61,14 @@ jobs:
       - name: Apply Android non-DRM FSYNC emulation
         run: bash scripts/port-android-fsync-futex-waitv-emulation.sh
 
+      - name: Apply Android selective FSYNC waiter registry
+        run: bash scripts/port-android-fsync-wait-registry.sh
+
       - name: Validate Wine FSYNC source integration
         run: bash tests/test-android-fsync-futex-waitv-integration.sh "$PWD/wine"
 
       - name: Run standalone futex-waitv emulation tests
         run: bash tests/test-android-fsync-futex-waitv.sh
+
+      - name: Run selective waiter registry tests
+        run: bash tests/test-android-fsync-wait-registry.sh
