@@ -1,6 +1,10 @@
 name: Build Android ARM64EC Wine runtime for Winlator
 
 on:
+  push:
+    branches: [android-arm64ec-11-19.2-port]
+    paths:
+      - ".github/workflows/android-arm64ec-build-v2.yml"
   workflow_dispatch:
 
 permissions:
