@@ -79,6 +79,10 @@ grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine-preloader "$OUTPUT_DIR/bin/wine-p
 ! grep -Fq 'GSTREAMER_' "$TARGET"
 grep -Fq 'export RUNTIME_PATH="/data/data/com.winlator.cmod/files/imagefs/usr"' "$TARGET"
 grep -Fq 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\$ORIGIN/../.. -Wl,-z,max-page-size=16384"' "$TARGET"
+# From lib/wine/aarch64-unix, two parent levels resolve to component/lib.
+mkdir -p "$TMP/component/lib/wine/aarch64-unix"
+resolved_lib="$(realpath -m "$TMP/component/lib/wine/aarch64-unix/../..")"
+test "$resolved_lib" = "$TMP/component/lib"
 
 # Execute the transformed install branch with a fake make. This verifies that
 # DESTDIR staging produces the expected runtime tree and never writes to the
