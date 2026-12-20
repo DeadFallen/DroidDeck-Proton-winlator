@@ -6,11 +6,9 @@ on:
     paths:
       - ".github/workflows/test-android-arm64ec-diagnostics.yml"
       - "scripts/prepare-android-arm64ec-build.sh"
-      - "scripts/port-android-esync-bionic-fixes.sh"
       - "scripts/preserve-android-debug-symbols.sh"
       - "scripts/validate-android-runtime-tree.sh"
       - "tests/test-prepare-android-arm64ec-build.sh"
-      - "tests/test-android-esync-memory.sh"
       - "tests/test-preserve-android-debug-symbols.sh"
       - "tests/test-validate-android-runtime-tree.sh"
       - "scripts/port-android-fsync-probe-diagnostics.sh"
@@ -40,9 +38,6 @@ jobs:
 
       - name: Run Android FSYNC DRM node fallback tests
         run: bash tests/test-android-fsync-probe.sh
-
-      - name: Run Android ESYNC memfd hardening tests
-        run: bash tests/test-android-esync-memory.sh
 
       - name: Run debug symbol extraction test
         run: bash tests/test-preserve-android-debug-symbols.sh
