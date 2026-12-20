@@ -144,26 +144,26 @@ text = ntdll.read_text(encoding="utf-8")
 # back to wineserver for the complete original handle set.
 text = replace_once(
     text,
-    `    if (has_fsync && has_server)
-        FIXME( "Can't wait on fsync and server objects at the same time!\\n" );
+    """    if (has_fsync && has_server)
+        FIXME( \"Can't wait on fsync and server objects at the same time!\\n\" );
     else if (has_server)
     {
         put_objects( objs, count );
-        WARN( "has unimplemented objects.\\n" );
+        WARN( \"has unimplemented objects.\\n\" );
         return STATUS_NOT_IMPLEMENTED;
-    }`,
-    `    if (has_fsync && has_server)
+    }""",
+    """    if (has_fsync && has_server)
     {
-        FIXME( "Can't wait on fsync and server objects at the same time; falling back to wineserver.\\n" );
+        FIXME( \"Can't wait on fsync and server objects at the same time; falling back to wineserver.\\n\" );
         put_objects( objs, count );
         return STATUS_NOT_IMPLEMENTED;
     }
     else if (has_server)
     {
         put_objects( objs, count );
-        WARN( "has unimplemented objects.\\n" );
+        WARN( \"has unimplemented objects.\\n\" );
         return STATUS_NOT_IMPLEMENTED;
-    }`,
+    }""",
     "mixed FSYNC/server wait fallback",
 )
 text = replace_once(
