@@ -77,7 +77,20 @@ jobs:
         run: bash tests/test-android-fsync-futex-waitv-integration.sh no-drm "$PWD/wine"
 
       - name: Compile extracted Wine Android futex helper
-        run: bash tests/test-android-fsync-futex-waitv-integration.sh compile "$PWD/wine"
+        run: |
+          set +e
+          bash tests/test-android-fsync-futex-waitv-integration.sh compile "$PWD/wine" > fsync-helper-compile.txt 2>&1
+          status=$?
+          cat fsync-helper-compile.txt
+          exit $status
+
+      - name: Upload FSYNC helper compile diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fsync-helper-compile-diagnostics
+          path: fsync-helper-compile.txt
+          if-no-files-found: warn
 
       - name: Run standalone futex-waitv emulation tests
         run: bash tests/test-android-fsync-futex-waitv.sh
