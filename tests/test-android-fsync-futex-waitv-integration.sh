@@ -62,7 +62,40 @@ check_hooks() {
   grep -Fq 'futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );' "$NTDLL"
   grep -Fq 'futex_wake( &event->signaled, INT_MAX, obj.shm_idx );' "$NTDLL"
   grep -Fq 'futex_wake( &mutex->tid, INT_MAX, obj.shm_idx );' "$NTDLL"
-  echo "PASS: object-specific wake hooks"
+  python3 - "$NTDLL" <<'PY'
+import pathlib
+import re
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+
+def calls(name):
+    return [m.start() for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\\s*\\(", source)]
+
+# One declaration plus two wait-all calls and one wait-any call.
+if len(calls("futex_wait_multiple")) != 4:
+    raise SystemExit("ntdll futex_wait_multiple declaration/call-site count mismatch")
+# One declaration plus semaphore, event set/pulse, and mutex release.
+if len(calls("futex_wake")) != 5:
+    raise SystemExit("ntdll futex_wake declaration/call-site count mismatch")
+# One declaration plus both wait-all paths.
+if len(calls("do_single_wait")) != 3:
+    raise SystemExit("ntdll do_single_wait declaration/call-site count mismatch")
+
+for required in (
+    "obj->shm_idx = cache.shm_idx;",
+    "obj->shm_idx = shm_idx;",
+    "wait_keys[i] = obj->type && obj->shm_idx ? obj->shm_idx : WINE_FSYNC_WAITV_NO_KEY;",
+    "futex_wait_multiple( futexes, waitcount, wait_keys,",
+    "do_single_wait( &mutex->tid, current, obj->shm_idx,",
+    "do_single_wait( &event->signaled, 0, obj->shm_idx,",
+):
+    if required not in source:
+        raise SystemExit("missing ntdll FSYNC key propagation: " + required)
+
+print("PASS: all ntdll wait/wake call sites carry the expected FSYNC object keys")
+PY
+  echo "PASS: object-specific wake hooks and ntdll call-site wiring"
 }
 
 check_no_drm() {
