@@ -1,0 +1,278 @@
+#define _GNU_SOURCE
+#include "../android-fsync-waitv.h"
+
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+
+struct shared_test
+{
+    struct wine_fsync_waitv_registry registry;
+    uint32_t words[8][2];
+    uint32_t ready[8];
+    int results[8];
+    int errors[8];
+};
+
+static void check(int condition, const char *message)
+{
+    if (!condition)
+    {
+        fprintf(stderr, "FAIL: %s (errno=%d)\n", message, errno);
+        exit(1);
+    }
+}
+
+static void deadline_after(struct timespec *deadline, long milliseconds)
+{
+    clock_gettime(CLOCK_MONOTONIC, deadline);
+    deadline->tv_nsec += milliseconds * 1000000L;
+    deadline->tv_sec += deadline->tv_nsec / 1000000000L;
+    deadline->tv_nsec %= 1000000000L;
+}
+
+static int all_registered(struct wine_fsync_waitv_registry *registry, unsigned int count)
+{
+    unsigned int word, found = 0, i;
+    for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+    {
+        uint64_t used = __atomic_load_n(&registry->used[word], __ATOMIC_ACQUIRE);
+        while (used)
+        {
+            unsigned int bit = (unsigned int)__builtin_ctzll(used);
+            unsigned int index = word * 64 + bit;
+            struct wine_fsync_waitv_slot *slot = &registry->slots[index];
+            uint32_t keys = __atomic_load_n(&slot->count, __ATOMIC_ACQUIRE);
+            used &= used - 1;
+            if (keys != 2) return 0;
+            for (i = 0; i < keys; ++i)
+            {
+                uint32_t key = __atomic_load_n(&slot->keys[i], __ATOMIC_RELAXED);
+                uint32_t bucket = wine_fsync_waitv_bucket_for(key);
+                if (!(__atomic_load_n(&registry->buckets[bucket].slots[index >> 6],
+                                      __ATOMIC_ACQUIRE) & (1ull << (index & 63))))
+                    return 0;
+            }
+            ++found;
+        }
+    }
+    return found == count;
+}
+
+static void test_timeout_and_early_state(struct shared_test *shared)
+{
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->words[0][0], 0, 501 },
+        { &shared->words[0][1], 0, 502 }
+    };
+    struct timespec deadline;
+    int result;
+
+    shared->words[0][0] = 0;
+    shared->words[0][1] = 0;
+    deadline_after(&deadline, 50);
+    result = wine_fsync_waitv_wait(&shared->registry, entries, 2, &deadline, CLOCK_MONOTONIC);
+    check(result == -1 && errno == ETIMEDOUT, "absolute timeout");
+
+    __atomic_store_n(&shared->words[0][1], 1, __ATOMIC_SEQ_CST);
+    result = wine_fsync_waitv_wait(&shared->registry, entries, 2, NULL, CLOCK_MONOTONIC);
+    check(result == 1, "state change before registration");
+}
+
+static void test_selective_wake(struct shared_test *shared)
+{
+    pid_t children[8];
+    unsigned int i, attempt;
+    int status, exited;
+
+    for (i = 0; i < 8; ++i)
+    {
+        shared->words[i][0] = 0;
+        shared->words[i][1] = 0;
+        shared->ready[i] = 0;
+        shared->results[i] = -99;
+        shared->errors[i] = 0;
+        children[i] = fork();
+        check(children[i] >= 0, "fork selective waiter");
+        if (!children[i])
+        {
+            struct wine_fsync_waitv_entry entries[2] = {
+                { &shared->words[i][0], 0, 100 + i },
+                { &shared->words[i][1], 0, 200 + i }
+            };
+            struct timespec deadline;
+            int result;
+
+            __atomic_store_n(&shared->ready[i], 1, __ATOMIC_RELEASE);
+            deadline_after(&deadline, 4000);
+            result = wine_fsync_waitv_wait(&shared->registry, entries, 2,
+                                           &deadline, CLOCK_MONOTONIC);
+            shared->results[i] = result;
+            shared->errors[i] = errno;
+            _exit(0);
+        }
+    }
+
+    for (i = 0; i < 8; ++i)
+        while (!__atomic_load_n(&shared->ready[i], __ATOMIC_ACQUIRE)) usleep(1000);
+
+    for (attempt = 0; attempt < 2000; ++attempt)
+    {
+        if (all_registered(&shared->registry, 8)) break;
+        usleep(1000);
+    }
+    check(attempt < 2000, "all waiters registered their keys");
+
+    __atomic_store_n(&shared->words[0][0], 1, __ATOMIC_SEQ_CST);
+    check(wine_fsync_waitv_wake(&shared->registry, 100, INT_MAX) == 1,
+          "object wake selects exactly one waiter");
+
+    exited = 0;
+    for (attempt = 0; attempt < 200; ++attempt)
+    {
+        if (waitpid(children[0], &status, WNOHANG) == children[0])
+        {
+            exited = 1;
+            break;
+        }
+        usleep(10000);
+    }
+    check(exited && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "selected waiter exits");
+    check(shared->results[0] == 0, "selected waiter reports first vector entry");
+
+    for (i = 1; i < 8; ++i)
+        check(waitpid(children[i], &status, WNOHANG) == 0,
+              "unrelated waiters remain asleep");
+
+    for (i = 1; i < 8; ++i)
+    {
+        __atomic_store_n(&shared->words[i][1], 1, __ATOMIC_SEQ_CST);
+        check(wine_fsync_waitv_wake(&shared->registry, 200 + i, INT_MAX) == 1,
+              "second object wake selects its own waiter");
+    }
+
+    for (i = 1; i < 8; ++i)
+    {
+        check(waitpid(children[i], &status, 0) == children[i], "waitpid selective waiter");
+        check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "selective waiter exit status");
+        check(shared->results[i] == 1, "waiter reports second vector entry");
+    }
+    check(__atomic_load_n(&shared->registry.used[0], __ATOMIC_ACQUIRE) == 0,
+          "first registry slot word is empty");
+    for (i = 0; i < WINE_FSYNC_WAITV_WORDS; ++i)
+        check(__atomic_load_n(&shared->registry.used[i], __ATOMIC_ACQUIRE) == 0,
+              "all wait slots released");
+}
+
+static void ignore_signal(int signal_number)
+{
+    (void)signal_number;
+}
+
+static void test_eintr(struct shared_test *shared)
+{
+    struct sigaction action = {0};
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->words[0][0], 0, 701 },
+        { &shared->words[0][1], 0, 702 }
+    };
+    pid_t child;
+    int status = 0, exited = 0;
+    unsigned int attempt;
+
+    shared->words[0][0] = 0;
+    shared->words[0][1] = 0;
+    shared->ready[0] = 0;
+    shared->results[0] = -99;
+    shared->errors[0] = 0;
+
+    child = fork();
+    check(child >= 0, "fork EINTR waiter");
+    if (!child)
+    {
+        struct timespec deadline;
+        int result;
+        action.sa_handler = ignore_signal;
+        sigemptyset(&action.sa_mask);
+        sigaction(SIGUSR1, &action, NULL);
+        __atomic_store_n(&shared->ready[0], 1, __ATOMIC_RELEASE);
+        deadline_after(&deadline, 3000);
+        result = wine_fsync_waitv_wait(&shared->registry, entries, 2,
+                                       &deadline, CLOCK_MONOTONIC);
+        shared->results[0] = result;
+        shared->errors[0] = errno;
+        _exit(0);
+    }
+
+    while (!__atomic_load_n(&shared->ready[0], __ATOMIC_ACQUIRE)) usleep(1000);
+    for (attempt = 0; attempt < 100; ++attempt)
+    {
+        kill(child, SIGUSR1);
+        if (waitpid(child, &status, WNOHANG) == child)
+        {
+            exited = 1;
+            break;
+        }
+        usleep(10000);
+    }
+    check(exited && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "EINTR waiter exits");
+    check(shared->results[0] == -1 && shared->errors[0] == EINTR,
+          "EINTR is propagated to Wine caller");
+}
+
+static void test_dead_slot_sweep(struct shared_test *shared)
+{
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->words[0][0], 0, 801 },
+        { &shared->words[0][1], 0, 802 }
+    };
+    pid_t child;
+    unsigned int attempt;
+    int status;
+
+    shared->words[0][0] = 0;
+    shared->words[0][1] = 0;
+    shared->ready[0] = 0;
+    child = fork();
+    check(child >= 0, "fork dead-slot waiter");
+    if (!child)
+    {
+        struct timespec deadline;
+        __atomic_store_n(&shared->ready[0], 1, __ATOMIC_RELEASE);
+        deadline_after(&deadline, 5000);
+        wine_fsync_waitv_wait(&shared->registry, entries, 2, &deadline, CLOCK_MONOTONIC);
+        _exit(0);
+    }
+
+    while (!__atomic_load_n(&shared->ready[0], __ATOMIC_ACQUIRE)) usleep(1000);
+    for (attempt = 0; attempt < 2000; ++attempt)
+    {
+        if (all_registered(&shared->registry, 1)) break;
+        usleep(1000);
+    }
+    check(attempt < 2000, "dead-slot waiter registered");
+    kill(child, SIGKILL);
+    check(waitpid(child, &status, 0) == child && WIFSIGNALED(status),
+          "dead-slot waiter killed");
+    wine_fsync_waitv_sweep_dead(&shared->registry);
+    check(__atomic_load_n(&shared->registry.used[0], __ATOMIC_ACQUIRE) == 0,
+          "dead waiter slot reclaimed");
+}
+
+int main(void)
+{
+    struct shared_test *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
+                                      MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    check(shared != MAP_FAILED, "shared mmap");
+    wine_fsync_waitv_registry_init(&shared->registry);
+    test_timeout_and_early_state(shared);
+    test_selective_wake(shared);
+    test_eintr(shared);
+    test_dead_slot_sweep(shared);
+    puts("Android FSYNC shared selective registry header: PASS");
+    return 0;
+}
