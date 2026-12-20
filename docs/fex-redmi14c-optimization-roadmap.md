@@ -52,10 +52,10 @@
 - [x] Контейнер хранит отдельно выбранные `fexcoreVersion` и `fexcorePreset`; FEXCore preset environment variables добавляются при запуске. Default preset — `INTERMEDIATE`.
 - [x] FEXCore version picker получает установленные профили через `ContentsManager`; это отдельный Winlator content/runtime mechanism, не часть Proton package.
 
-**Важно:** `2611` пока подтверждён как версия FEXCore package, заданная в исходниках Winlator. Это ещё не доказательство точного commit/build фактически загруженных на Redmi 14C FEX binaries.
+**Важно:** исходники Winlator branch `5.0` по-прежнему указывают `2611` как default package. Пользователь сообщил, что в установленном Winlator фактически использует FEXCore `2612`; это отдельная runtime-версия и её нужно считать целевой для дальнейшего аудита. Сам номер `2612` пока не подтверждён выгрузкой runtime metadata/бинарников с устройства и не доказывает конкретный FEX commit.
 
 Остаётся проверить на целевом устройстве:
-- [ ] Получить фактическую версию/commit/build FEX, который Winlator использует в установленном контейнере; не считать package label доказательством runtime commit.
+- [ ] Для установленного FEXCore `2612` получить фактическую runtime metadata/commit/build и fingerprint загруженных бинарников; не подменять пользовательскую установленную версию default package `2611` из исходников.
 - [ ] Подтвердить ABI и реально установленные компоненты: x86, x86-64, WoW64/ARM64EC, Vulkan thunk и loader integration.
 - [ ] Зафиксировать фактические пути, хеши используемых DLL/SO и launch environment без root, если доступно.
 - [ ] Проверить, обновляется ли FEXCore независимо от Proton и как Winlator обнаруживает/восстанавливает несовместимое обновление.
@@ -72,7 +72,7 @@
 - [x] Подтверждено, что FEX ARM64EC `ProcessInit()` получает Wine syscall dispatcher и динамические syscall IDs из ntdll; для non-Wine fallback получает syscall IDs из экспортов ntdll. Wine `load_ntdll_functions()` назначает `__wine_syscall_dispatcher` и `__wine_unix_call_dispatcher`; для ARM64EC перенаправляет Unix dispatcher на ARM64EC entry point. FEX читает оба интерфейса и использует прямой trampoline для Unix calls.
 - [x] Source-level mapping thread/context найден: Wine вызывает FEX `ProcessInit/ThreadInit/ThreadTerm`, а FEX связывает `CHPE_V2_CPU_AREA_INFO`, AMD64 context и FEX `InternalThreadState`.
 - [x] Подтверждено, что FEXCore preset environment variables передаются Winlator launcher в environment, а FEX ARM64EC module загружает конфигурацию из `_environ`.
-- [ ] Сравнить exports реального установленного FEXCore package `2611` с source definitions; текущая проверка upstream FEX `main` не доказывает совпадение бинарника package 2611.
+- [ ] Сравнить exports реального установленного FEXCore package `2612` с source definitions; текущая проверка upstream FEX `main` не доказывает совпадение бинарника package 2612.
 - [ ] Проверить передачу thread state, register/context state, stack и exception state в runtime на Redmi 14C.
 - [ ] Проверить создание/завершение потоков, suspend/resume, signal delivery и возврат из обработчиков.
 - [ ] Проверить executable memory: mmap/mprotect, code-page permissions, self-modifying code и invalidation JIT-кода на границе Wine/FEX.
@@ -84,13 +84,13 @@
 
 ## 4. Этап 2 — Android Bionic, syscalls и seccomp
 
-Статус: **[ЧАСТИЧНО: обнаружен потенциальный FEX futex_waitv/seccomp конфликт; package 2611 и устройство ещё не проверены]**.
+Статус: **[ЧАСТИЧНО: обнаружен потенциальный FEX futex_waitv/seccomp конфликт; package 2612 и устройство ещё не проверены]**.
 
 - [x] В upstream FEX `main` guest `futex_waitv` регистрируется как прямой host syscall passthrough при kernel version >= 5.16; ARM64 passthrough выполняет `svc #0`. В этой регистрации нет проверки Android seccomp policy или userspace fallback.
 - [x] В том же upstream FEX `rseq` и `userfaultfd` явно возвращают `ENOSYS`; это безопасный отказ вместо запрещённого host syscall. `openat2` при ошибке открытия проходит fallback к `openat`/`open`, поэтому его поведение отличается от `futex_waitv`.
 - [ ] Проверить `memfd_create` и `process_vm_readv/writev` на Android seccomp; FEX upstream регистрирует их как passthrough, но фактическую policy Redmi 14C ещё не проверяли.
 - [x] Для Redmi 14C известны kernel 6.6 и ранее подтверждённый seccomp deny для `futex_waitv`; значит, один лишь kernel-version check в FEX может выбрать passthrough, который на устройстве вернёт `EPERM`.
-- [ ] Проверить, сохраняется ли такое поведение в фактическом FEXCore package `2611` и есть ли реальные guest workloads, вызывающие `futex_waitv`.
+- [ ] Проверить, сохраняется ли такое поведение в фактическом FEXCore package `2612` и есть ли реальные guest workloads, вызывающие `futex_waitv`.
 - [ ] Если подтверждено, рассматривать fallback как отдельную задачу FEX/Winlator runtime; не путать guest syscall с Wine FSYNC waitv emulation и не добавлять второй FEX в Proton.
 
 - [ ] Проверить реальные доступные syscalls из процесса Winlator, а не только наличие syscall в ядре.
