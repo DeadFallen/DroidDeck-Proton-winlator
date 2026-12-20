@@ -64,8 +64,20 @@ jobs:
       - name: Apply Android selective FSYNC waiter registry
         run: bash scripts/port-android-fsync-wait-registry.sh
 
-      - name: Validate Wine FSYNC source integration
-        run: bash tests/test-android-fsync-futex-waitv-integration.sh "$PWD/wine"
+      - name: Validate FSYNC shared-memory layout
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh layout "$PWD/wine"
+
+      - name: Validate selective waiter registry wiring
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh registry "$PWD/wine"
+
+      - name: Validate object-specific wake hooks
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh hooks "$PWD/wine"
+
+      - name: Verify no DRM syncobj dependencies
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh no-drm "$PWD/wine"
+
+      - name: Compile extracted Wine Android futex helper
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh compile "$PWD/wine"
 
       - name: Run standalone futex-waitv emulation tests
         run: bash tests/test-android-fsync-futex-waitv.sh
