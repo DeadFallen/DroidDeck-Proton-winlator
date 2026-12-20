@@ -20,7 +20,11 @@ then issue a process-shared `FUTEX_WAKE(INT_MAX)` on the sequence word.
 
 ## Wait algorithm
 
-For each wait-vector operation:
+For a one-entry vector, keep the direct object-futex wait using ordinary
+`FUTEX_WAIT_BITSET`; this preserves the low-overhead path and avoids global
+broadcasts for the common single-object case.
+
+For vectors with multiple entries:
 
 1. Acquire-load the shared sequence.
 2. Scan the original vector in order. If a futex word differs from its expected
