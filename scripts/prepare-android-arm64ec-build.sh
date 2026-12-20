@@ -84,6 +84,8 @@ new_install_block = '''    mkdir -p "$OUTPUT_DIR/bin" "$OUTPUT_DIR/lib" "$OUTPUT
     cp -r "$STAGED_PREFIX"/bin/notepad "$OUTPUT_DIR/bin/"
     cp -r "$STAGED_PREFIX"/lib/wine "$OUTPUT_DIR/lib/"
     cp -r "$STAGED_PREFIX"/share/wine "$OUTPUT_DIR/share/"
+    test -f "$deps/lib/libandroid-sysvshm.so" || { echo "Android SysVSHM runtime library missing from TermuxFS" >&2; exit 1; }
+    cp -f "$deps/lib/libandroid-sysvshm.so" "$OUTPUT_DIR/lib/"
     rm -rf "$install_stage_dir"'''
 if old_install_block not in s:
     if new_install_block not in s:
@@ -109,9 +111,10 @@ if old_runtime in s:
 elif new_runtime not in s:
     raise SystemExit("unrecognized runtime library path; refusing to guess")
 
-expected_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"'
+expected_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\$ORIGIN/../../.. -Wl,-z,max-page-size=16384"'
+expected_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\\$ORIGIN/../../.. -Wl,-z,max-page-size=16384"'
 if expected_ldflags not in s:
-    raise SystemExit("Android target RPATH/page-size flags differ from the audited reference")
+    raise SystemExit("Android target RPATH/page-size/component-library flags differ from the audited reference")
 if "/data/data/com.termux/files/usr/lib" in s:
     raise SystemExit("Termux absolute runtime library path remains")
 if "--with-gstreamer" in s or "--without-gstreamer" in s0 or "GSTREAMER_" in s:
