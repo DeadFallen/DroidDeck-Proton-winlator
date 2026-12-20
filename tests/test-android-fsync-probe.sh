@@ -9,6 +9,11 @@ mkdir -p "$WINE/server"
 
 cat > "$WINE/server/fsync.c" <<'EOF'
 #include <errno.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <string.h>
+#include <sys/types.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -16,7 +21,23 @@ cat > "$WINE/server/fsync.c" <<'EOF'
 #ifndef __NR_futex_waitv
 #define __NR_futex_waitv 449
 #endif
-int drmsync_probe_support(void) { return 1; }
+static int drmsync_caps_ok(int fd) { (void)fd; return 0; }
+static int drmsync_open_device(void)
+{
+    struct dirent *entry;
+    unsigned long best_minor = ULONG_MAX;
+    DIR *dir;
+    int best_fd = -1;
+    if (!(dir = opendir("/dev/dri"))) return -1;
+    while ((entry = readdir(dir)))
+    {
+        if (strncmp(entry->d_name, "renderD", 7)) continue;
+        if (best_minor == 0) continue;
+    }
+    closedir(dir);
+    return best_fd;
+}
+int drmsync_probe_support(void) { int fd = drmsync_open_device(); if (fd >= 0) close(fd); return fd >= 0; }
 int fsync_check_support(void)
 {
 #if defined(__ANDROID__)
@@ -40,6 +61,9 @@ grep -Fq 'drmsync_probe_support()' "$WINE/server/fsync.c"
 grep -Fq 'Android DRM syncobj timeline probe' "$WINE/server/fsync.c"
 grep -Fq 'futex_waitv unavailable' "$WINE/server/fsync.c"
 grep -Fq 'saved_errno == EACCES' "$WINE/server/fsync.c"
+grep -Fq 'card' "$WINE/server/fsync.c"
+grep -Fq 'droiddeck-fsync: selected DRM node' "$WINE/server/fsync.c"
+grep -Fq 'open %s failed' "$WINE/server/fsync.c"
 
 cc -Wall -Wextra -Werror -D__ANDROID__ "$WINE/server/fsync.c" -o "$TMP/fsync-android-probe"
 WINEFSYNC=0 "$TMP/fsync-android-probe"
