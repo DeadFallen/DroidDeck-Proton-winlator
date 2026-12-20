@@ -340,7 +340,7 @@ new_single_wait = """static NTSTATUS do_single_wait( int *addr, int val, unsigne
     int ret;
 
     futex_vector_set( &futexes[0], addr, val );
-    keys[0] = shm_idx;
+    keys[0] = shm_idx ? shm_idx : WINE_FSYNC_WAITV_NO_KEY;
 
     if (alertable)
     {
@@ -384,7 +384,7 @@ text = replace_once(
                 if (obj->type)
 """,
     """                struct fsync *obj = &objs[i];
-                wait_keys[i] = obj->type ? obj->shm_idx : WINE_FSYNC_WAITV_NO_KEY;
+                wait_keys[i] = obj->type && obj->shm_idx ? obj->shm_idx : WINE_FSYNC_WAITV_NO_KEY;
 
                 if (obj->type)
 """,
