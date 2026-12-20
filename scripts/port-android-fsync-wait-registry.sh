@@ -145,7 +145,7 @@ text = ntdll.read_text(encoding="utf-8")
 text = replace_once(
     text,
     """    if (has_fsync && has_server)
-        FIXME( \"Can't wait on fsync and server objects at the same time!\\n\" );
+        FIXME(\"Can't wait on fsync and server objects at the same time!\\n\");
     else if (has_server)
     {
         put_objects( objs, count );
@@ -154,7 +154,7 @@ text = replace_once(
     }""",
     """    if (has_fsync && has_server)
     {
-        FIXME( \"Can't wait on fsync and server objects at the same time; falling back to wineserver.\\n\" );
+        FIXME(\"Can't wait on fsync and server objects at the same time; falling back to wineserver.\\n\");
         put_objects( objs, count );
         return STATUS_NOT_IMPLEMENTED;
     }
