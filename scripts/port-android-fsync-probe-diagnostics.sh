@@ -13,7 +13,7 @@ import sys
 path = Path(sys.argv[1])
 source = path.read_text(encoding="utf-8")
 start = "int fsync_check_support(void)\n{"
-end = "\n}\n\nstatic char shm_name[29];"
+end = "\n#endif\n}"
 if start not in source or end not in source:
     raise SystemExit("unrecognized fsync_check_support() layout; refusing an unsafe edit")
 
@@ -70,7 +70,9 @@ if "DROIDDECK_FSYNC_PROBE" in source:
         raise SystemExit("FSYNC diagnostics marker exists but implementation differs")
     print("Android FSYNC probe diagnostics already applied.")
 else:
-    old = source[source.index(start):source.index(end, source.index(start)) + 2]
+    start_at = source.index(start)
+    end_at = source.index(end, start_at) + len(end)
+    old = source[start_at:end_at]
     source = source.replace(old, new, 1)
     path.write_text(source, encoding="utf-8")
     print("Android FSYNC probe diagnostics applied.")
