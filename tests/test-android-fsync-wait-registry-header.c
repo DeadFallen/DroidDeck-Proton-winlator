@@ -159,14 +159,45 @@ static void test_selective_wake(struct shared_test *shared)
             usleep(1000);
         }
         check(attempt < 2000, "spurious futex wake reaches the selected waiter");
-        for (attempt = 0; attempt < 50; ++attempt)
         {
-            check(waitpid(children[0], &status, WNOHANG) == 0,
-                  "spurious wake does not complete wait-any");
-            check(__atomic_load_n(&shared->registry.slots[slot_index].futex_word,
-                                  __ATOMIC_ACQUIRE) == expected_word,
-                  "spurious wake leaves the registry generation unchanged");
+            uint32_t next_generation = expected_word + 2;
+            if (!next_generation) next_generation = 2;
+
+            for (attempt = 0; attempt < 2000; ++attempt)
+            {
+                uint32_t current = __atomic_load_n(
+                    &shared->registry.slots[slot_index].futex_word, __ATOMIC_ACQUIRE);
+                check(waitpid(children[0], &status, WNOHANG) == 0,
+                      "spurious wake does not complete wait-any");
+                if (current == next_generation) break;
+                usleep(1000);
+            }
+            check(attempt < 2000, "spurious wake rearms the waiter with a fresh generation");
+            check(!(next_generation & 1), "rearmed waiter generation is even");
+            expected_word = next_generation;
+        }
+
+        /* A second spurious wake must re-arm again rather than report success. */
+        for (attempt = 0; attempt < 2000; ++attempt)
+        {
+            if (wine_fsync_waitv_futex_wake(&shared->registry.slots[slot_index].futex_word, 1) == 1)
+                break;
             usleep(1000);
+        }
+        check(attempt < 2000, "second spurious futex wake reaches the rearmed waiter");
+        {
+            uint32_t next_generation = expected_word + 2;
+            if (!next_generation) next_generation = 2;
+            for (attempt = 0; attempt < 2000; ++attempt)
+            {
+                uint32_t current = __atomic_load_n(
+                    &shared->registry.slots[slot_index].futex_word, __ATOMIC_ACQUIRE);
+                check(waitpid(children[0], &status, WNOHANG) == 0,
+                      "second spurious wake does not complete wait-any");
+                if (current == next_generation) break;
+                usleep(1000);
+            }
+            check(attempt < 2000, "second spurious wake rearms with another generation");
         }
     }
 
