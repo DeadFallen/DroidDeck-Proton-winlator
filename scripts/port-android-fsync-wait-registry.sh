@@ -1,0 +1,439 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+WINE="${1:-$ROOT/wine}"
+EXPECTED_WINE_COMMIT="d234818bb65b8dd15b5225025cc4f38839543b07"
+
+[[ -d "$WINE/.git" || -f "$WINE/.git" ]] || { echo "Wine source is missing: $WINE" >&2; exit 2; }
+actual="$(git -C "$WINE" rev-parse HEAD)"
+[[ "$actual" == "$EXPECTED_WINE_COMMIT" ]] || {
+  echo "Unexpected Wine source: $actual (expected $EXPECTED_WINE_COMMIT)" >&2
+  exit 2
+}
+
+[[ -d "$WINE/android" ]] || { echo "Android reference source directory is missing" >&2; exit 2; }
+cp "$ROOT/android-fsync-waitv.h" "$WINE/android/fsync_waitv.h"
+
+python3 - "$WINE" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+server = root / "server/fsync.c"
+ntdll = root / "dlls/ntdll/unix/fsync.c"
+server_inproc = root / "server/inproc_sync.c"
+server_thread = root / "server/thread.c"
+ntdll_sync = root / "dlls/ntdll/unix/sync.c"
+
+def replace_once(text, old, new, label):
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected one exact anchor, found {count}")
+    return text.replace(old, new, 1)
+
+def function_span(text, signature):
+    start = text.find(signature)
+    if start < 0:
+        raise SystemExit(f"missing function: {signature}")
+    brace = text.find("{", start)
+    if brace < 0:
+        raise SystemExit(f"missing function body: {signature}")
+    depth = 0
+    for pos in range(brace, len(text)):
+        if text[pos] == "{":
+            depth += 1
+        elif text[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return start, pos + 1
+    raise SystemExit(f"unterminated function: {signature}")
+
+def replace_function(text, signature, new, label):
+    start, end = function_span(text, signature)
+    return text[:start] + new + text[end:]
+
+# Server mapping: wineserver creates one registry file alongside the normal
+# FSYNC shared-memory file. All clients derive the same name from config_dir.
+text = server.read_text(encoding="utf-8")
+text = replace_once(
+    text,
+    '#include "../android/shm_utils/shm_utils.h"\n',
+    '#include "../android/shm_utils/shm_utils.h"\n#include "../android/fsync_waitv.h"\n',
+    "server shared wait registry include",
+)
+text = replace_once(
+    text,
+    "static char shm_name[29];\nstatic int shm_fd;\n",
+    """static char shm_name[29];
+#ifdef __ANDROID__
+static char waitv_shm_name[64];
+static int waitv_shm_fd = -1;
+static struct wine_fsync_waitv_registry *waitv_registry;
+#endif
+static int shm_fd;
+""",
+    "server wait registry globals",
+)
+
+new_cleanup = """static void shm_cleanup(void)
+{
+#ifdef __ANDROID__
+    if (waitv_registry && waitv_registry != MAP_FAILED)
+        munmap( waitv_registry, sizeof(*waitv_registry) );
+    if (waitv_shm_fd != -1) close( waitv_shm_fd );
+    if (waitv_shm_name[0] && shm_unlink( waitv_shm_name ) == -1)
+        perror( "waitv shm_unlink" );
+#endif
+    close( shm_fd );
+    if (shm_unlink( shm_name ) == -1)
+        perror( "shm_unlink" );
+}"""
+text = replace_function(text, "static void shm_cleanup(void)", new_cleanup, "server shm_cleanup")
+
+anchor = """    shm_fd = shm_open( shm_name, O_RDWR | O_CREAT | O_EXCL, 0644 );
+    if (shm_fd == -1)
+        perror( "shm_open" );
+
+"""
+insert = """    shm_fd = shm_open( shm_name, O_RDWR | O_CREAT | O_EXCL, 0644 );
+    if (shm_fd == -1)
+        perror( "shm_open" );
+
+#ifdef __ANDROID__
+    snprintf( waitv_shm_name, sizeof(waitv_shm_name), "%s-waitv", shm_name );
+    if (!shm_unlink( waitv_shm_name ))
+        fprintf( stderr, "fsync: warning: a previous wait registry %s was not removed\\n", waitv_shm_name );
+    waitv_shm_fd = shm_open( waitv_shm_name, O_RDWR | O_CREAT | O_EXCL, 0600 );
+    if (waitv_shm_fd == -1)
+        fatal_error( "fsync: cannot create wait registry: %s\\n", strerror(errno) );
+    if (ftruncate( waitv_shm_fd, sizeof(*waitv_registry) ) == -1)
+        fatal_error( "fsync: cannot size wait registry: %s\\n", strerror(errno) );
+    waitv_registry = mmap( NULL, sizeof(*waitv_registry), PROT_READ | PROT_WRITE,
+                           MAP_SHARED, waitv_shm_fd, 0 );
+    if (waitv_registry == MAP_FAILED)
+        fatal_error( "fsync: cannot map wait registry: %s\\n", strerror(errno) );
+    wine_fsync_waitv_registry_init( waitv_registry );
+#endif
+
+"""
+text = replace_once(text, anchor, insert, "server wait registry creation")
+text = replace_function(
+    text,
+    "static void android_fsync_notify_waiters(void)",
+    """static void android_fsync_notify_waiters(unsigned int shm_idx)
+{
+    wine_fsync_waitv_wake( waitv_registry, shm_idx, INT_MAX );
+    if (__atomic_load_n( &waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE ))
+    {
+        uint32_t *sequence = get_shm( 0 );
+        __atomic_add_fetch( sequence, 1, __ATOMIC_RELEASE );
+        syscall( __NR_futex, sequence, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
+    }
+}""",
+    "server selective FSYNC notifier",
+)
+text = text.replace("android_fsync_notify_waiters();", "android_fsync_notify_waiters( shm_idx );")
+server.write_text(text, encoding="utf-8")
+
+# Ntdll maps the same registry and carries each object's shared-memory index
+# beside the futex vector. No process-local pointer hashing is needed.
+text = ntdll.read_text(encoding="utf-8")
+text = replace_once(
+    text,
+    '#include "../../../android/shm_utils/shm_utils.h"\n',
+    '#include "../../../android/shm_utils/shm_utils.h"\n#include "../../../android/fsync_waitv.h"\n',
+    "ntdll shared wait registry include",
+)
+text = replace_once(
+    text,
+    "static int current_pid;\n",
+    """static int current_pid;
+#ifdef __ANDROID__
+static char waitv_shm_name[64];
+static int waitv_shm_fd = -1;
+static struct wine_fsync_waitv_registry *waitv_registry;
+#endif
+""",
+    "ntdll wait registry globals",
+)
+
+# The global sequence is retained only as a rare fallback when a wait vector
+# contains an unknown key or all registry slots are occupied.
+registry_helpers = """#ifdef __ANDROID__
+static int android_futex_wait_multiple_sequence( const struct futex_waitv *futexes, int count,
+                                                  const struct timespec64 *end, clockid_t clock_id )
+{
+    uint32_t *sequence = get_shm( 0 );
+
+    for (;;)
+    {
+        uint32_t expected = __atomic_load_n( sequence, __ATOMIC_ACQUIRE );
+        int i, operation = FUTEX_WAIT_BITSET;
+        long ret;
+
+        for (i = 0; i < count; ++i)
+        {
+            const uint32_t *address = u64_to_ptr( futexes[i].uaddr );
+            if (__atomic_load_n( address, __ATOMIC_SEQ_CST ) != (uint32_t)futexes[i].val)
+                return i;
+        }
+
+        if (end && clock_id == CLOCK_REALTIME) operation |= FUTEX_CLOCK_REALTIME;
+        ret = syscall( __NR_futex, sequence, operation, expected, end, NULL, FUTEX_BITSET_MATCH_ANY );
+        if (ret == -1 && errno != EAGAIN) return -1; /* Preserve EINTR and timeout. */
+    }
+}
+
+static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
+                                        const uint32_t *keys, const struct timespec64 *end,
+                                        clockid_t clock_id )
+{
+    struct wine_fsync_waitv_entry entries[WINE_FSYNC_WAITV_KEYS];
+    int i, ret;
+
+    if (!keys || count < 1 || count > WINE_FSYNC_WAITV_KEYS)
+    {
+        errno = EINVAL;
+        return -1;
+    }
+
+    for (i = 0; i < count; ++i)
+    {
+        entries[i].address = u64_to_ptr( futexes[i].uaddr );
+        entries[i].expected = (uint32_t)futexes[i].val;
+        entries[i].key = keys[i];
+    }
+
+    ret = wine_fsync_waitv_wait( waitv_registry, entries, count,
+                                 (const struct timespec *)end, clock_id );
+    if (ret == -1 && (errno == ENOTSUP || errno == ENOSPC))
+    {
+        __atomic_add_fetch( &waitv_registry->fallback_waiters, 1, __ATOMIC_ACQ_REL );
+        ret = android_futex_wait_multiple_sequence( futexes, count, end, clock_id );
+        __atomic_sub_fetch( &waitv_registry->fallback_waiters, 1, __ATOMIC_ACQ_REL );
+    }
+    return ret;
+}
+
+static void android_fsync_notify_waiters(unsigned int shm_idx)
+{
+    wine_fsync_waitv_wake( waitv_registry, shm_idx, INT_MAX );
+    if (__atomic_load_n( &waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE ))
+    {
+        uint32_t *sequence = get_shm( 0 );
+        __atomic_add_fetch( sequence, 1, __ATOMIC_RELEASE );
+        syscall( __NR_futex, sequence, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
+    }
+}
+#endif
+"""
+start = text.find("#ifdef __ANDROID__\nstatic uint32_t *android_fsync_waitv_sequence")
+if start < 0:
+    raise SystemExit("ntdll old global-sequence helper block not found")
+end = text.find("\n#endif", start)
+if end < 0:
+    raise SystemExit("ntdll old global-sequence helper block is unterminated")
+text = text[:start] + registry_helpers + text[end + len("\n#endif"):]
+
+# Forward declarations are needed because the futex wrappers precede get_shm().
+prototype = """#ifdef __ANDROID__
+static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
+                                        const uint32_t *keys, const struct timespec64 *end,
+                                        clockid_t clock_id );
+static void android_fsync_notify_waiters(unsigned int shm_idx);
+#endif
+
+"""
+anchor = "static inline int futex_wait_multiple("
+if anchor not in text:
+    raise SystemExit("ntdll futex_wait_multiple wrapper not found")
+text = text.replace(anchor, prototype + anchor, 1)
+
+new_wait_multiple = """static inline int futex_wait_multiple( const struct futex_waitv *futexes, int count,
+        const uint32_t *keys, const struct timespec64 *end, clockid_t clock_id )
+{
+#ifdef __ANDROID__
+    return android_futex_wait_multiple( futexes, count, keys, end, clock_id );
+#else
+    (void)keys;
+    if (end)
+        return syscall( __NR_futex_waitv, futexes, count, 0, end, clock_id );
+    else
+        return syscall( __NR_futex_waitv, futexes, count, 0, NULL, 0 );
+#endif
+}"""
+text = replace_function(text, "static inline int futex_wait_multiple(", new_wait_multiple,
+                        "ntdll futex_wait_multiple wrapper")
+
+new_wake = """static inline int futex_wake( int *addr, int val, unsigned int shm_idx )
+{
+#ifdef __ANDROID__
+    android_fsync_notify_waiters( shm_idx );
+#else
+    (void)shm_idx;
+#endif
+    return syscall( __NR_futex, addr, 1, val, NULL, 0, 0 );
+}"""
+text = replace_function(text, "static inline int futex_wake(", new_wake, "ntdll futex_wake wrapper")
+
+# Add the shared index to the local object representation and cache paths.
+text = replace_once(
+    text,
+    """struct fsync
+{
+    enum fsync_type type;
+    void *shm;
+};""",
+    """struct fsync
+{
+    enum fsync_type type;
+    unsigned int shm_idx;
+    void *shm;
+};""",
+    "ntdll fsync object structure",
+)
+text = replace_once(text, "    obj->type = cache.type;\n    obj->shm = get_shm( cache.shm_idx );",
+                    "    obj->type = cache.type;\n    obj->shm_idx = cache.shm_idx;\n    obj->shm = get_shm( cache.shm_idx );",
+                    "ntdll cached object shm index")
+text = replace_once(text, "    obj->type = type;\n    obj->shm = get_shm( shm_idx );",
+                    "    obj->type = type;\n    obj->shm_idx = shm_idx;\n    obj->shm = get_shm( shm_idx );",
+                    "ntdll fetched object shm index")
+
+# Open and validate the server-created wait registry during FSYNC initialization.
+fsync_init_anchor = """    current_pid = pid;
+    assert( current_pid );
+"""
+fsync_init_insert = """#ifdef __ANDROID__
+    snprintf( waitv_shm_name, sizeof(waitv_shm_name), "%s-waitv", shm_name );
+    if ((waitv_shm_fd = shm_open( waitv_shm_name, O_RDWR, 0600 )) == -1)
+    {
+        ERR("Failed to open FSYNC wait registry: %s\\n", strerror(errno));
+        exit(1);
+    }
+    if (fstat( waitv_shm_fd, &st ) == -1 || st.st_size < sizeof(*waitv_registry))
+    {
+        ERR("FSYNC wait registry has an invalid size.\\n");
+        exit(1);
+    }
+    waitv_registry = mmap( NULL, sizeof(*waitv_registry), PROT_READ | PROT_WRITE,
+                           MAP_SHARED, waitv_shm_fd, 0 );
+    if (waitv_registry == MAP_FAILED || !wine_fsync_waitv_registry_valid( waitv_registry ))
+    {
+        ERR("Failed to map or validate FSYNC wait registry: %s\\n", strerror(errno));
+        exit(1);
+    }
+#endif
+
+    current_pid = pid;
+    assert( current_pid );
+"""
+text = replace_once(text, fsync_init_anchor, fsync_init_insert, "ntdll wait registry attach")
+
+# Each wait vector carries the shared object key corresponding to its futex.
+new_single_wait = """static NTSTATUS do_single_wait( int *addr, int val, unsigned int shm_idx,
+                                const struct timespec64 *end, clockid_t clock_id,
+                                BOOLEAN alertable )
+{
+    struct futex_waitv futexes[2];
+    uint32_t keys[2];
+    int ret;
+
+    futex_vector_set( &futexes[0], addr, val );
+    keys[0] = shm_idx;
+
+    if (alertable)
+    {
+        int *apc_futex = ntdll_get_thread_data()->fsync_apc_futex;
+        int alert_fd = ntdll_get_thread_data()->alert_fd;
+
+        if (__atomic_load_n( apc_futex, __ATOMIC_SEQ_CST ))
+            return STATUS_USER_APC;
+
+        futex_vector_set( &futexes[1], apc_futex, 0 );
+        keys[1] = alert_fd >= 0 ? (uint32_t)alert_fd : WINE_FSYNC_WAITV_NO_KEY;
+        ret = futex_wait_multiple( futexes, 2, keys, end, clock_id );
+
+        if (__atomic_load_n( apc_futex, __ATOMIC_SEQ_CST ))
+            return STATUS_USER_APC;
+    }
+    else
+    {
+        ret = futex_wait_multiple( futexes, 1, keys, end, clock_id );
+    }
+
+    if (!ret)
+        return 0;
+    else if (ret < 0 && errno == ETIMEDOUT)
+        return STATUS_TIMEOUT;
+    else
+        return STATUS_PENDING;
+}"""
+text = replace_function(text, "static NTSTATUS do_single_wait(", new_single_wait, "ntdll do_single_wait")
+
+text = replace_once(
+    text,
+    "    struct futex_waitv futexes[MAXIMUM_WAIT_OBJECTS + 1];\n",
+    "    struct futex_waitv futexes[MAXIMUM_WAIT_OBJECTS + 1];\n    uint32_t wait_keys[MAXIMUM_WAIT_OBJECTS + 1];\n",
+    "ntdll wait vector key array",
+)
+text = replace_once(
+    text,
+    """                struct fsync *obj = &objs[i];
+
+                if (obj->type)
+""",
+    """                struct fsync *obj = &objs[i];
+                wait_keys[i] = obj->type ? obj->shm_idx : WINE_FSYNC_WAITV_NO_KEY;
+
+                if (obj->type)
+""",
+    "ntdll wait-any object key",
+)
+text = replace_once(
+    text,
+    """                futex_vector_set( &futexes[i++], ntdll_get_thread_data()->fsync_apc_futex, 0 );
+""",
+    """                wait_keys[i] = ntdll_get_thread_data()->alert_fd >= 0 ?
+                               (uint32_t)ntdll_get_thread_data()->alert_fd : WINE_FSYNC_WAITV_NO_KEY;
+                futex_vector_set( &futexes[i++], ntdll_get_thread_data()->fsync_apc_futex, 0 );
+""",
+    "ntdll APC wait key",
+)
+text = replace_once(
+    text,
+    "futex_wait_multiple( futexes, waitcount, timeout ? &end : NULL, clock_id )",
+    "futex_wait_multiple( futexes, waitcount, wait_keys, timeout ? &end : NULL, clock_id )",
+    "ntdll wait-any registry keys",
+)
+
+# Wait-all's sequential waits each carry the index of the object being waited on.
+text = text.replace(
+    "do_single_wait( &mutex->tid, current, timeout ? &end : NULL, clock_id, alertable )",
+    "do_single_wait( &mutex->tid, current, obj->shm_idx, timeout ? &end : NULL, clock_id, alertable )"
+)
+text = text.replace(
+    "do_single_wait( &event->signaled, 0, timeout ? &end : NULL, clock_id, alertable )",
+    "do_single_wait( &event->signaled, 0, obj->shm_idx, timeout ? &end : NULL, clock_id, alertable )"
+)
+
+# Client-side object signaling wakes registry slots for the same shared object.
+for old, new in [
+    ("futex_wake( &semaphore->count, INT_MAX );", "futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );"),
+    ("futex_wake( &event->signaled, INT_MAX );", "futex_wake( &event->signaled, INT_MAX, obj.shm_idx );"),
+    ("futex_wake( &mutex->tid, INT_MAX );", "futex_wake( &mutex->tid, INT_MAX, obj.shm_idx );"),
+]:
+    if old not in text:
+        raise SystemExit(f"missing ntdll wake callsite: {old}")
+    text = text.replace(old, new)
+ntdll.write_text(text, encoding="utf-8")
+
+print("Applied Android FSYNC selective wait registry.")
+print("- Shared registry is created by wineserver and mapped by ntdll")
+print("- Wait vectors carry FSYNC shm indices as stable object keys")
+print("- Multi-object waits register in per-object hash buckets")
+print("- Signalers wake only matching wait slots; single waits remain direct futex")
+print("- Global sequence remains only as an ENOSPC/unknown-key fallback")
+PY
+
+echo "Android FSYNC selective wait registry applied."
