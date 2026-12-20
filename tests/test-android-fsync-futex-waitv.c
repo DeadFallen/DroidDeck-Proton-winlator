@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <linux/futex.h>
 #include <stdint.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -80,6 +81,67 @@ static void test_wait_any_timeout_and_early_notification(struct test_shared *sha
     }
 }
 
+static void ignore_signal(int signal_number)
+{
+    (void)signal_number;
+}
+
+static void test_eintr_propagation(struct test_shared *shared)
+{
+    struct sigaction action = {0};
+    struct android_fsync_waitv vector[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&shared->first, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&shared->second, .flags = FUTEX_32 }
+    };
+    pid_t child;
+    int status = 0;
+    int exited = 0;
+    unsigned int attempt;
+
+    shared->first = 0;
+    shared->second = 0;
+    shared->results[0] = -99;
+    shared->errors[0] = 0;
+    __atomic_store_n(&shared->ready, 0, __ATOMIC_RELAXED);
+
+    child = fork();
+    check(child >= 0, "fork EINTR waiter");
+    if (!child)
+    {
+        struct timespec deadline;
+        int result;
+
+        action.sa_handler = ignore_signal;
+        sigemptyset(&action.sa_mask);
+        sigaction(SIGUSR1, &action, NULL);
+        __atomic_store_n(&shared->ready, 1, __ATOMIC_RELEASE);
+        deadline_after(&deadline, 3000);
+        result = android_fsync_waitv_emulate(&shared->waiters, vector, 2, &deadline,
+                                              CLOCK_MONOTONIC);
+        shared->results[0] = result;
+        shared->errors[0] = errno;
+        _exit(0);
+    }
+
+    while (!__atomic_load_n(&shared->ready, __ATOMIC_ACQUIRE)) usleep(1000);
+    /* Repeat the signal to close the small ready-to-syscall race. */
+    for (attempt = 0; attempt < 100; ++attempt)
+    {
+        kill(child, SIGUSR1);
+        if (waitpid(child, &status, WNOHANG) == child)
+        {
+            exited = 1;
+            break;
+        }
+        usleep(10000);
+    }
+
+    check(exited, "EINTR waiter exits after signal");
+    check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "EINTR waiter exit status");
+    check(shared->results[0] == -1 && shared->errors[0] == EINTR,
+          "EINTR is propagated to the wait caller");
+}
+
 static void test_spurious_wake_and_multiple_processes(struct test_shared *shared)
 {
     pid_t children[WAITER_COUNT];
@@ -149,6 +211,7 @@ int main(void)
 
     check(shared != MAP_FAILED, "shared mmap");
     test_wait_any_timeout_and_early_notification(shared);
+    test_eintr_propagation(shared);
     test_spurious_wake_and_multiple_processes(shared);
     puts("Android FSYNC futex-waitv prototype: PASS");
     return 0;
