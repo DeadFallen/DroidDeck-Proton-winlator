@@ -1,5 +1,5 @@
-name: Android FSYNC ntdll object compile verification
-# This workflow compiles two Wine objects only; it never packages or installs a runtime.
+name: Android FSYNC server and ntdll object compile verification
+# This workflow compiles only the two targeted Wine FSYNC objects; it never packages or installs a runtime.
 
 on:
   push:
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   compile-fsync-objects:
-    name: Compile only ntdll FSYNC object
+    name: Compile only wineserver and ntdll FSYNC objects
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -118,6 +118,16 @@ jobs:
       - name: Configure Android ARM64EC Wine
         working-directory: wine
         run: bash build-scripts/build-step-arm64ec.sh --build-sysvshm --configure
+
+      - name: Compile wineserver FSYNC object
+        working-directory: wine
+        shell: bash
+        run: |
+          set -euo pipefail
+          source build-scripts/build-step-arm64ec.sh --compile-fsync-objects
+          make -C server fsync.o
+          test -s server/fsync.o
+          echo "PASS: server/fsync.o exists and is non-empty."
 
       - name: Compile ntdll FSYNC object
         working-directory: wine
