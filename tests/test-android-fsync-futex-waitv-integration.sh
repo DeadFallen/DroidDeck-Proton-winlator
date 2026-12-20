@@ -204,10 +204,24 @@ static struct wine_fsync_waitv_registry *waitv_registry = &registry_storage;
 static uint32_t sequence_word;
 static uint32_t object_word;
 static uint32_t apc_word;
+static uint32_t mutex_word;
+static uint32_t second_word;
 static void *get_shm(unsigned int index) { (void)index; return &sequence_word; }
 """ + helper + r"""
 static int wait_result = -99;
 static int wait_error;
+static int mutex_result = -99;
+static void *abandoned_mutex_waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 123, .uaddr = (uintptr_t)&mutex_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&second_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { 11, 12 };
+    (void)unused;
+    mutex_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+    return NULL;
+}
 static void *waiter(void *unused)
 {
     struct wine_futex_waitv futexes[2] = {
@@ -225,18 +239,38 @@ int main(void)
     pthread_t thread;
     unsigned int attempt;
     wine_fsync_waitv_registry_init(waitv_registry);
-    if (pthread_create(&thread, NULL, waiter, NULL)) return 2;
+
+    /* Model fsync_abandon_mutex(): owner tid becomes the abandoned sentinel. */
+    mutex_word = 123;
+    second_word = 0;
+    if (pthread_create(&thread, NULL, abandoned_mutex_waiter, NULL)) return 2;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&waitv_registry->used[0], __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 3;
+    __atomic_store_n(&mutex_word, UINT32_MAX, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(11, INT_MAX);
+    if (pthread_join(thread, NULL)) return 4;
+    if (mutex_result != 0) return 5;
+    if (__atomic_load_n(&waitv_registry->used[0], __ATOMIC_ACQUIRE)) return 6;
+    puts("PASS: abandoned-mutex sentinel wakes its keyed waiter");
+
+    object_word = 0;
+    apc_word = 0;
+    if (pthread_create(&thread, NULL, waiter, NULL)) return 7;
     for (attempt = 0; attempt < 3000; ++attempt)
     {
         if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) break;
         usleep(1000);
     }
-    if (attempt == 3000) return 3;
+    if (attempt == 3000) return 8;
     __atomic_store_n(&apc_word, 1, __ATOMIC_SEQ_CST);
     android_fsync_notify_waiters(7, INT_MAX);
-    if (pthread_join(thread, NULL)) return 4;
-    if (wait_result != 1 || wait_error == ETIMEDOUT) return 5;
-    if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) return 6;
+    if (pthread_join(thread, NULL)) return 9;
+    if (wait_result != 1 || wait_error == ETIMEDOUT) return 10;
+    if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) return 11;
     puts("PASS: APC/no-key fallback wakes through shared sequence futex");
     return 0;
 }
