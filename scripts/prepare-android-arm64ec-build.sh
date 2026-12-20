@@ -45,7 +45,7 @@ else:
 
 # The Android reference script must fail before Wine's large link if its
 # compatibility library does not export every redirected symbol.
-build_check_anchor = "./build-aarch64.sh\\n        if [ $? -eq 0 ]; then\\n            echo \\"android_sysvshm built successfully\\""
+build_check_anchor = "./build-aarch64.sh\n        if [ $? -eq 0 ]; then\n            echo \"android_sysvshm built successfully\""
 build_check = """./build-aarch64.sh
         if [ $? -eq 0 ]; then
             for symbol in libandroid_shmget libandroid_shmat libandroid_shmdt libandroid_shmctl; do
