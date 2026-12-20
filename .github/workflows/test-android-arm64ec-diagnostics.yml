@@ -2,7 +2,9 @@ name: Android ARM64EC diagnostics regression tests
 
 on:
   push:
-    branches: [android-arm64ec-11-19.2-port]
+    branches:
+      - android-arm64ec-11-19.2-port
+      - android-fsync-futex-emulation-prototype
     paths:
       - ".github/workflows/test-android-arm64ec-diagnostics.yml"
       - "scripts/prepare-android-arm64ec-build.sh"
@@ -13,6 +15,9 @@ on:
       - "tests/test-validate-android-runtime-tree.sh"
       - "scripts/port-android-fsync-probe-diagnostics.sh"
       - "tests/test-android-fsync-probe.sh"
+      - "tests/android-fsync-futex-waitv-prototype.c"
+      - "tests/test-android-fsync-futex-waitv.c"
+      - "tests/test-android-fsync-futex-waitv.sh"
   workflow_dispatch:
 
 permissions:
@@ -38,6 +43,9 @@ jobs:
 
       - name: Run Android FSYNC DRM node fallback tests
         run: bash tests/test-android-fsync-probe.sh
+
+      - name: Run Android FSYNC futex-waitv emulation prototype
+        run: bash tests/test-android-fsync-futex-waitv.sh
 
       - name: Run debug symbol extraction test
         run: bash tests/test-preserve-android-debug-symbols.sh
