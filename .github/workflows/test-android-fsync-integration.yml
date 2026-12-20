@@ -1,0 +1,60 @@
+name: Android FSYNC non-DRM integration checks
+
+on:
+  push:
+    branches:
+      - android-fsync-nodrm-integration
+    paths:
+      - ".github/workflows/test-android-fsync-integration.yml"
+      - "scripts/apply-android-reference-patches.sh"
+      - "scripts/port-android-arm64ec-winlator-fixes.sh"
+      - "scripts/port-android-fsync-futex-waitv-emulation.sh"
+      - "tests/test-android-fsync-futex-waitv-integration.sh"
+      - "tests/test-android-fsync-futex-waitv.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fsync-nodrm-integration
+  cancel-in-progress: true
+
+jobs:
+  source-integration:
+    name: Apply and validate Android FSYNC source port
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Proton port
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Initialize pinned Wine source
+        run: git submodule update --init --depth 1 wine
+
+      - name: Checkout Android reference packager
+        uses: actions/checkout@v4
+        with:
+          repository: DeadFallen/proton-wine-test-packager
+          ref: proton_11.0-android1
+          path: android-reference
+
+      - name: Apply Android reference patches
+        run: |
+          bash scripts/apply-android-reference-patches.sh
+          cp -a android-reference/build-scripts wine/
+          cp -a android-reference/android wine/
+
+      - name: Apply Winlator ARM64EC compatibility fixes
+        run: bash scripts/port-android-arm64ec-winlator-fixes.sh
+
+      - name: Apply Android non-DRM FSYNC emulation
+        run: bash scripts/port-android-fsync-futex-waitv-emulation.sh
+
+      - name: Validate Wine FSYNC source integration
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh "$PWD/wine"
+
+      - name: Run standalone futex-waitv emulation tests
+        run: bash tests/test-android-fsync-futex-waitv.sh
