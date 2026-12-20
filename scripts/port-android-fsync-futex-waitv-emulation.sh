@@ -157,6 +157,16 @@ for header in (server_header, ntdll_header):
 text = server.read_text(encoding="utf-8")
 text = replace_once(
     text,
+    """        if (!(shm_addrs = realloc( shm_addrs, new_size * sizeof(shm_addrs[0]) )))
+            fprintf( stderr, "fsync: couldn't expand shm_addrs array to size %d\\n", entry + 1 );
+""",
+    """        if (!(shm_addrs = realloc( shm_addrs, new_size * sizeof(shm_addrs[0]) )))
+            fatal_error( "fsync: couldn't expand shm_addrs array to size %d\\n", entry + 1 );
+""",
+    "server FSYNC shared-map allocation failure",
+)
+text = replace_once(
+    text,
     """        if (addr == (void *)-1)
         {
             fprintf( stderr, "fsync: failed to map page %d (offset %#zx): ",
