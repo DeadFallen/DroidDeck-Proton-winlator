@@ -76,7 +76,7 @@ import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 def calls(name):
-    return [m.start() for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\\s*\\(", source)]
+    return [m.start() for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\s*\(", source)]
 
 if len(calls("futex_wait_multiple")) != 4:
     raise SystemExit("ntdll futex_wait_multiple declaration/call-site count mismatch")
