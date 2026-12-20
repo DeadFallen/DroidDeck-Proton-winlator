@@ -42,7 +42,7 @@ case "$mode" in
         case "$target" in
             *winex11.so)
                 echo " 0x00000001 (NEEDED) Shared library: [libandroid-sysvshm.so]"
-                echo " 0x0000001d (RUNPATH) Library runpath: [\\$ORIGIN/../..]"
+                echo " 0x0000001d (RUNPATH) Library runpath: [\$ORIGIN/../..]"
                 ;;
             *wineserver|*/aarch64-unix/wine|*/bin/wine)
                 echo " 0x0000001d (RUNPATH) Library runpath: [/data/data/com.winlator.cmod/files/imagefs/usr/lib]"
