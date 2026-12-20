@@ -89,7 +89,7 @@ Wine's runtime library path is Winlator ImageFs:
 
 ### Android SysVSHM runtime dependency
 
-The Android Wine X11 build links `winex11.so` against `libandroid-sysvshm.so`. Winlator's launcher sets `ANDROID_SYSVSHM_SERVER`, but its `LD_LIBRARY_PATH` contains ImageFs `usr/lib` and `/system/lib64`, not the Proton component's `lib` directory. Therefore the helper library must be shipped inside the component and the Wine Unix libraries must carry a component-relative RUNPATH (`$ORIGIN/../../..`) in addition to the ImageFs runtime path.
+The Android Wine X11 build links `winex11.so` against `libandroid-sysvshm.so`. Winlator's launcher sets `ANDROID_SYSVSHM_SERVER`, but its `LD_LIBRARY_PATH` contains ImageFs `usr/lib` and `/system/lib64`, not the Proton component's `lib` directory. Therefore the helper library must be shipped inside the component and the Wine Unix libraries must carry a component-relative RUNPATH (`$ORIGIN/../..`) in addition to the ImageFs runtime path.
 
 The packaging checks now require the helper library, its `winex11.so` dependency, and the relative RUNPATH. The synthetic install test also verifies that the helper library is copied into the component and that the temporary DESTDIR staging tree is removed after installation.
 
