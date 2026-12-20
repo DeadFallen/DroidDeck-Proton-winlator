@@ -14,6 +14,7 @@ on:
       - "scripts/prepare-android-arm64ec-build.sh"
       - "tests/test-android-fsync-futex-waitv-integration.sh"
       - "tests/test-android-fsync-wait-registry.sh"
+      - "tests/test-android-fsync-wait-registry-header.c"
   workflow_dispatch:
 
 permissions:
