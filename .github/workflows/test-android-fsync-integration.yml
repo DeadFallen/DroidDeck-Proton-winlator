@@ -4,12 +4,15 @@ on:
   push:
     branches:
       - android-fsync-nodrm-integration
+      - android-fsync-wait-registry
     paths:
       - ".github/workflows/test-android-fsync-integration.yml"
       - ".github/workflows/android-arm64ec-build-v2.yml"
       - "scripts/apply-android-reference-patches.sh"
       - "scripts/port-android-arm64ec-winlator-fixes.sh"
       - "scripts/port-android-fsync-futex-waitv-emulation.sh"
+      - "scripts/port-android-fsync-wait-registry.sh"
+      - "android-fsync-waitv.h"
       - "tests/android-fsync-futex-waitv-prototype.c"
       - "tests/test-android-fsync-futex-waitv.c"
       - "tests/test-android-fsync-futex-waitv-integration.sh"
