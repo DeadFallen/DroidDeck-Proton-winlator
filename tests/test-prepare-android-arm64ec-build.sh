@@ -79,4 +79,41 @@ grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine-preloader "$OUTPUT_DIR/bin/wine-p
 ! grep -Fq 'GSTREAMER_' "$TARGET"
 grep -Fq 'export RUNTIME_PATH="/data/data/com.winlator.cmod/files/imagefs/usr"' "$TARGET"
 
+# Execute the transformed install branch with a fake make. This verifies that
+# DESTDIR staging produces the expected runtime tree and never writes to the
+# absolute Android ContentsManager path on the CI host.
+mkdir -p "$TMP/mockbin" "$TMP/home"
+cat > "$TMP/mockbin/make" <<'MAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+destdir=""
+for arg in "$@"; do
+  case "$arg" in DESTDIR=*) destdir="${arg#DESTDIR=}";; esac
+done
+[[ "$1" == "install" && -n "$destdir" ]] || exit 3
+prefix="$destdir/data/data/com.winlator.cmod/files/contents/Proton/11-19.2-arm64ec-111902"
+mkdir -p "$prefix/bin" "$prefix/lib/wine/aarch64-unix" "$prefix/share/wine"
+for name in wine64 wineserver wineboot regedit msiexec notepad; do
+  printf '#!/system/bin/sh\\nexit 0\\n' > "$prefix/bin/$name"
+  chmod 0755 "$prefix/bin/$name"
+done
+printf '#!/system/bin/sh\\nexit 0\\n' > "$prefix/lib/wine/aarch64-unix/wine"
+printf '#!/system/bin/sh\\nexit 0\\n' > "$prefix/lib/wine/aarch64-unix/wine-preloader"
+chmod 0755 "$prefix/lib/wine/aarch64-unix/"*
+touch "$prefix/share/wine/wine.inf"
+MAKE
+chmod +x "$TMP/mockbin/make"
+PATH="$TMP/mockbin:$PATH" HOME="$TMP/home" bash "$TARGET" --install
+OUT="$TMP/home/compiled-files-aarch64"
+test -x "$OUT/bin/wine"
+test "$(readlink "$OUT/bin/wine")" = "../lib/wine/aarch64-unix/wine"
+test -x "$OUT/bin/wineserver"
+test -x "$OUT/bin/wine-preloader"
+test -f "$OUT/lib/wine/aarch64-unix/wine"
+test -f "$OUT/share/wine/wine.inf"
+test ! -e "$OUT/stage"
+test ! -e "$TMP/home/termuxfs"
+test ! -e "/data/data/com.winlator.cmod/files/contents/Proton/11-19.2-arm64ec-111902"
+
+
 echo "Android ARM64EC staging transformation test passed."
