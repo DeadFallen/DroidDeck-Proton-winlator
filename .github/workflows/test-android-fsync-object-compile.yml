@@ -1,0 +1,127 @@
+name: Android FSYNC object compile verification
+
+on:
+  push:
+    branches:
+      - android-fsync-wait-registry
+    paths:
+      - ".github/workflows/test-android-fsync-object-compile.yml"
+      - "android-fsync-waitv.h"
+      - "scripts/port-android-fsync-futex-waitv-emulation.sh"
+      - "scripts/port-android-fsync-wait-registry.sh"
+      - "scripts/port-android-arm64ec-winlator-fixes.sh"
+      - "scripts/prepare-android-arm64ec-build.sh"
+      - "tests/test-android-fsync-futex-waitv-integration.sh"
+      - "tests/test-android-fsync-wait-registry.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fsync-object-compile
+  cancel-in-progress: true
+
+jobs:
+  compile-fsync-objects:
+    name: Compile only wineserver and ntdll FSYNC objects
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h
+
+      - name: Checkout Proton port
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          submodules: false
+
+      - name: Initialize pinned Wine source
+        run: git submodule update --init --depth 1 wine
+
+      - name: Checkout Android reference packager
+        uses: actions/checkout@v4
+        with:
+          repository: DeadFallen/proton-wine-test-packager
+          ref: proton_11.0-android1
+          path: android-reference
+
+      - name: Install host build dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential git wget curl unzip flex bison gettext autoconf automake \
+            libtool pkg-config mingw-w64 gcc-multilib g++-multilib zstd \
+            libfreetype6-dev libfreetype6-dev:i386 libpng-dev libpng-dev:i386 \
+            zlib1g-dev zlib1g-dev:i386 file xz-utils
+
+      - name: Download Android TermuxFS dependencies
+        run: |
+          mkdir -p "$HOME/termuxfs/aarch64"
+          cd "$HOME/termuxfs/aarch64"
+          wget -q https://github.com/GameNative/termux-on-gha/releases/download/build-20260218/termuxfs-aarch64.tar
+          tar -xf termuxfs-aarch64.tar
+
+      - name: Install Android NDK r27d
+        run: |
+          mkdir -p "$HOME/Android/Sdk/ndk"
+          cd "$HOME/Android/Sdk/ndk"
+          wget -q https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          unzip -q android-ndk-r27d-linux.zip
+          mv android-ndk-r27d 27.3.13750724
+
+      - name: Install LLVM-MinGW
+        run: |
+          mkdir -p "$HOME/toolchains"
+          cd "$HOME/toolchains"
+          wget -q https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+          tar -xf llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+
+      - name: Apply Android reference patches
+        run: |
+          bash scripts/apply-android-reference-patches.sh
+          cp -a android-reference/build-scripts wine/
+          cp -a android-reference/android wine/
+
+      - name: Apply Winlator ARM64EC compatibility fixes
+        run: bash scripts/port-android-arm64ec-winlator-fixes.sh
+
+      - name: Apply Android non-DRM FSYNC emulation
+        run: bash scripts/port-android-fsync-futex-waitv-emulation.sh
+
+      - name: Apply Android selective FSYNC waiter registry
+        run: bash scripts/port-android-fsync-wait-registry.sh
+
+      - name: Prepare Android-only build configuration
+        run: bash scripts/prepare-android-arm64ec-build.sh
+
+      - name: Validate FSYNC transformations
+        run: |
+          bash tests/test-android-fsync-futex-waitv.sh
+          bash tests/test-android-fsync-wait-registry.sh
+          bash tests/test-android-fsync-futex-waitv-integration.sh "$PWD/wine"
+
+      - name: Generate Wine build system
+        working-directory: wine
+        run: ./autogen.sh
+
+      - name: Build native Wine configure helpers
+        working-directory: wine
+        run: bash build-scripts/build-step0.sh
+
+      - name: Configure Android ARM64EC Wine
+        working-directory: wine
+        run: bash build-scripts/build-step-arm64ec.sh --build-sysvshm --configure
+
+      - name: Compile only FSYNC objects
+        working-directory: wine
+        run: |
+          set -euo pipefail
+          source build-scripts/build-step-arm64ec.sh --compile-fsync-objects
+          make -C server fsync.o
+          make -C dlls/ntdll unix/fsync.o
+          echo "Compiled server/fsync.o and dlls/ntdll/unix/fsync.o only."
