@@ -28,7 +28,7 @@ new = r'''int fsync_check_support(void)
 
     if (!env || !atoi( env ))
     {
-        fprintf( stderr, "droiddeck-fsync: disabled (WINEFSYNC=%s)\\n", env ? env : "unset" );
+        fprintf( stderr, "droiddeck-fsync: disabled (WINEFSYNC=%s)\n", env ? env : "unset" );
         return 0;
     }
 
@@ -40,15 +40,15 @@ new = r'''int fsync_check_support(void)
 
     if (ret == -1 && (saved_errno == ENOSYS || saved_errno == EPERM || saved_errno == EACCES))
     {
-        fprintf( stderr, "droiddeck-fsync: unavailable (futex_waitv errno=%d)\\n", saved_errno );
+        fprintf( stderr, "droiddeck-fsync: unavailable (futex_waitv errno=%d)\n", saved_errno );
         return 0;
     }
 
-    fprintf( stderr, "droiddeck-fsync: probe passed (futex_waitv ret=%ld errno=%d); enabling\\n",
+    fprintf( stderr, "droiddeck-fsync: probe passed (futex_waitv ret=%ld errno=%d); enabling\n",
              ret, saved_errno );
     return 1;
 #else
-    fprintf( stderr, "droiddeck-fsync: unavailable (non-Linux target)\\n" );
+    fprintf( stderr, "droiddeck-fsync: unavailable (non-Linux target)\n" );
     return 0;
 #endif
 }'''
