@@ -71,13 +71,13 @@ import subprocess
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-start = source.find("#ifdef __ANDROID__\\nstatic int android_futex_wait_multiple_sequence")
+start = source.find("#ifdef __ANDROID__\nstatic int android_futex_wait_multiple_sequence")
 if start < 0:
     raise SystemExit("could not locate Android selective wait helper block")
-end = source.find("\\n#endif", start)
+end = source.find("\n#endif", start)
 if end < 0:
     raise SystemExit("could not locate end of Android selective wait helper block")
-helper = source[start:end + len("\\n#endif")]
+helper = source[start:end + len("\n#endif")]
 
 harness = r"""
 #define _GNU_SOURCE
