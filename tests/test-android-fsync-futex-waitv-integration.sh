@@ -56,13 +56,13 @@ import subprocess
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-start = source.find("#ifdef __ANDROID__\\nstatic uint32_t *android_fsync_waitv_sequence(void)")
+start = source.find("#ifdef __ANDROID__\nstatic uint32_t *android_fsync_waitv_sequence(void)")
 if start < 0:
     raise SystemExit("could not locate Android futex helper block")
-end = source.find("\\n#endif", start)
+end = source.find("\n#endif", start)
 if end < 0:
     raise SystemExit("could not locate end of Android futex helper block")
-helper = source[start:end + len("\\n#endif")]
+helper = source[start:end + len("\n#endif")]
 
 harness = r"""
 #define _GNU_SOURCE
