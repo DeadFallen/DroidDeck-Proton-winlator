@@ -18,6 +18,49 @@ for path in (step0, arm64ec):
 s0 = step0.read_text(encoding="utf-8")
 s = arm64ec.read_text(encoding="utf-8")
 
+# TermuxFS X11 headers redirect SysV SHM calls to libandroid_shm* symbols.
+# The reference shim only exported the POSIX names (shmget/shmat/shmdt/shmctl),
+# which leaves Winlator's winex11.so with unresolved libandroid_shmdt symbols.
+sysvshm_source = arm64ec.parent.parent / "android/android_sysvshm/android_sysvshm.c"
+if not sysvshm_source.is_file():
+    raise SystemExit(f"missing Android SysVSHM implementation: {sysvshm_source}")
+sysvshm_text = sysvshm_source.read_text(encoding="utf-8")
+aliases = """/* TermuxFS X11 compatibility aliases; keep both POSIX and redirected names exported. */
+int libandroid_shmget(key_t key, size_t size, int flags) __attribute__((alias("shmget")));
+void *libandroid_shmat(int shmid, const void *shmaddr, int shmflg) __attribute__((alias("shmat")));
+int libandroid_shmdt(const void *shmaddr) __attribute__((alias("shmdt")));
+int libandroid_shmctl(int shmid, int cmd, struct shmid_ds *buf) __attribute__((alias("shmctl")));
+"""
+alias_names = ("libandroid_shmget", "libandroid_shmat", "libandroid_shmdt", "libandroid_shmctl")
+present = [name in sysvshm_text for name in alias_names]
+if all(present):
+    pass
+elif any(present):
+    raise SystemExit("Android SysVSHM shim contains an incomplete libandroid_* alias set")
+else:
+    for symbol in ("int shmget(", "void* shmat(", "int shmdt(", "int shmctl("):
+        if symbol not in sysvshm_text:
+            raise SystemExit(f"Android SysVSHM implementation is missing base API: {symbol}")
+    sysvshm_source.write_text(sysvshm_text.rstrip() + "\n\n" + aliases, encoding="utf-8")
+
+# The Android reference script must fail before Wine's large link if its
+# compatibility library does not export every redirected symbol.
+build_check_anchor = "./build-aarch64.sh\n        if [ $? -eq 0 ]; then"
+build_check = """./build-aarch64.sh
+        if [ $? -eq 0 ]; then
+            for symbol in libandroid_shmget libandroid_shmat libandroid_shmdt libandroid_shmctl; do
+                if ! "$TOOLCHAIN/llvm-nm" -D --defined-only "$PROJECT_ROOT/android/android_sysvshm/build-aarch64/libandroid-sysvshm.so" | awk -v symbol="$symbol" '$NF == symbol { found=1 } END { exit !found }'; then
+                    echo "Android SysVSHM library is missing exported symbol: $symbol" >&2
+                    exit 1
+                fi
+            done"""
+if build_check_anchor in s:
+    s = s.replace(build_check_anchor, build_check, 1)
+elif all(f'echo "Android SysVSHM library is missing exported symbol: {name}"' in s for name in alias_names):
+    pass
+else:
+    raise SystemExit("unrecognized Android SysVSHM build block; refusing to skip export validation")
+
 # Wine 11.19 no longer has the old GStreamer configure option or winegstreamer
 # driver. The Android reference script still carries stale flags from Wine 11.0.
 # Remove them rather than accepting Autoconf's "unrecognized options" warning.
@@ -112,7 +155,7 @@ elif new_runtime not in s:
     raise SystemExit("unrecognized runtime library path; refusing to guess")
 
 old_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"'
-new_ldflags = r'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\\\$ORIGIN/../.. -Wl,-z,max-page-size=16384"'
+new_ldflags = r'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\\\$\$ORIGIN/../.. -Wl,-z,max-page-size=16384"'
 if old_ldflags in s:
     s = s.replace(old_ldflags, new_ldflags, 1)
 elif new_ldflags not in s:
