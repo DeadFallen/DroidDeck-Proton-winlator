@@ -102,11 +102,8 @@ int android_fsync_waitv_emulate(struct android_fsync_waitv_shared *shared,
 
             result = syscall(SYS_futex, &shared->sequence, operation, sequence,
                              absolute_timeout, 0, FUTEX_BITSET_MATCH_ANY);
-            if (result == -1)
-            {
-                if (errno == ETIMEDOUT || (errno != EAGAIN && errno != EINTR))
-                    return -1;
-            }
+            if (result == -1 && errno != EAGAIN)
+                return -1; /* Preserve EINTR, ETIMEDOUT, and fatal errors for the caller. */
         }
     }
 }
