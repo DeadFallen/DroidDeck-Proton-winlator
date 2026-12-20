@@ -6,6 +6,7 @@ on:
       - android-fsync-nodrm-integration
     paths:
       - ".github/workflows/test-android-fsync-integration.yml"
+      - ".github/workflows/android-arm64ec-build-v2.yml"
       - "scripts/apply-android-reference-patches.sh"
       - "scripts/port-android-arm64ec-winlator-fixes.sh"
       - "scripts/port-android-fsync-futex-waitv-emulation.sh"
