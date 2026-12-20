@@ -211,6 +211,10 @@ static void *get_shm(unsigned int index) { (void)index; return &sequence_word; }
 static int wait_result = -99;
 static int wait_error;
 static int mutex_result = -99;
+static uint32_t wait_all_words[2];
+static int wait_all_stage;
+static int wait_all_result = -99;
+static int wait_all_error;
 static void *abandoned_mutex_waiter(void *unused)
 {
     struct wine_futex_waitv futexes[2] = {
@@ -233,6 +237,38 @@ static void *waiter(void *unused)
     wait_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
     wait_error = errno;
     return NULL;
+}
+static void *wait_all_sequential_waiter(void *unused)
+{
+    unsigned int i;
+    (void)unused;
+    for (i = 0; i < 2; ++i)
+    {
+        struct wine_futex_waitv futex = {
+            .val = 0, .uaddr = (uintptr_t)&wait_all_words[i], .flags = FUTEX_32
+        };
+        uint32_t key = 13 + i;
+        if (!i) __atomic_store_n(&wait_all_stage, 1, __ATOMIC_RELEASE);
+        else __atomic_store_n(&wait_all_stage, 2, __ATOMIC_RELEASE);
+        while (!__atomic_load_n(&wait_all_words[i], __ATOMIC_SEQ_CST))
+        {
+            int ret = android_futex_wait_multiple(&futex, 1, &key, NULL, CLOCK_MONOTONIC);
+            if (ret == -1 && errno != EAGAIN && errno != EINTR)
+            {
+                wait_all_error = errno;
+                wait_all_result = -1;
+                return NULL;
+            }
+        }
+    }
+    wait_all_result = 0;
+    return NULL;
+}
+static void signal_wait_all_object(unsigned int index)
+{
+    __atomic_store_n(&wait_all_words[index], 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(13 + index, INT_MAX);
+    syscall(SYS_futex, &wait_all_words[index], FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
 }
 int main(void)
 {
@@ -272,6 +308,34 @@ int main(void)
     if (wait_result != 1 || wait_error == ETIMEDOUT) return 10;
     if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) return 11;
     puts("PASS: APC/no-key fallback wakes through shared sequence futex");
+
+    /*
+     * Wine wait-all waits on each object in sequence. A one-entry vector uses
+     * the object's futex directly, so the ordinary futex_wake after the
+     * registry notification must wake it even though no registry slot exists.
+     */
+    wait_all_words[0] = wait_all_words[1] = 0;
+    wait_all_stage = 0;
+    wait_all_result = -99;
+    wait_all_error = 0;
+    if (pthread_create(&thread, NULL, wait_all_sequential_waiter, NULL)) return 12;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&wait_all_stage, __ATOMIC_ACQUIRE) == 1) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 13;
+    signal_wait_all_object(0);
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&wait_all_stage, __ATOMIC_ACQUIRE) == 2) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 14;
+    signal_wait_all_object(1);
+    if (pthread_join(thread, NULL)) return 15;
+    if (wait_all_result != 0 || wait_all_error) return 16;
+    puts("PASS: wait-all sequential single-object futex waits wake in order");
     return 0;
 }
 """
