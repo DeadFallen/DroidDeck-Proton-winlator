@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-WINE="${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../wine" && pwd)}"
+CHECK="${1:-all}"
+WINE="${2:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../wine" && pwd)}"
 SERVER="$WINE/server/fsync.c"
 NTDLL="$WINE/dlls/ntdll/unix/fsync.c"
 SERVER_INPROC="$WINE/server/inproc_sync.c"
@@ -14,58 +15,69 @@ for file in "$SERVER" "$NTDLL" "$SERVER_INPROC" "$SERVER_THREAD" "$NTDLL_SYNC" "
   [[ -f "$file" ]] || { echo "missing FSYNC integration file: $file" >&2; exit 2; }
 done
 
-grep -Fq 'shm_idx_free_map[0] &= ~(uint64_t)1' "$SERVER"
-grep -Fq 'int shm_idx = 0;' "$SERVER"
-grep -Fq "couldn't expand shm_addrs array" "$SERVER"
-grep -Fq 'addr == MAP_FAILED' "$SERVER"
-grep -Fq 'addr == MAP_FAILED' "$NTDLL"
-! grep -Fq 'addr == (void *)-1' "$SERVER" "$NTDLL"
+check_layout() {
+  grep -Fq 'shm_idx_free_map[0] &= ~(uint64_t)1' "$SERVER"
+  grep -Fq 'int shm_idx = 0;' "$SERVER"
+  grep -Fq "couldn't expand shm_addrs array" "$SERVER"
+  grep -Fq 'addr == MAP_FAILED' "$SERVER"
+  grep -Fq 'addr == MAP_FAILED' "$NTDLL"
+  ! grep -Fq 'addr == (void *)-1' "$SERVER" "$NTDLL"
+  echo "PASS: FSYNC shared-memory layout and mmap safety"
+}
 
-# Registry lifecycle and stable object keys.
-grep -Fq 'wine_fsync_waitv_registry_init' "$SERVER"
-grep -Fq 'waitv_shm_name' "$SERVER"
-grep -Fq 'wine_fsync_waitv_registry_valid' "$NTDLL"
-grep -Fq 'waitv_shm_name' "$NTDLL"
-grep -Fq 'wine_fsync_waitv_wait' "$NTDLL"
-grep -Fq 'wine_fsync_waitv_wake' "$SERVER"
-grep -Fq 'wine_fsync_waitv_wake' "$NTDLL"
-grep -Fq 'unsigned int shm_idx;' "$NTDLL"
-grep -Fq 'wait_keys[MAXIMUM_WAIT_OBJECTS + 1]' "$NTDLL"
-grep -Fq 'obj->shm_idx' "$NTDLL"
-grep -Fq 'futex_wait_multiple( futexes, waitcount, wait_keys,' "$NTDLL"
-grep -Fq 'fallback_waiters' "$NTDLL"
-grep -Fq 'reply->sync_shm_idx' "$SERVER_INPROC"
-grep -Fq 'reply->sync_shm_idx' "$SERVER_THREAD"
-grep -Fq "Android FSYNC: upstream shared-futex emulation" "$WINE/../android-patch-application.txt"
+check_registry() {
+  grep -Fq 'wine_fsync_waitv_registry_init' "$SERVER"
+  grep -Fq 'waitv_shm_name' "$SERVER"
+  grep -Fq 'wine_fsync_waitv_registry_valid' "$NTDLL"
+  grep -Fq 'waitv_shm_name' "$NTDLL"
+  grep -Fq 'wine_fsync_waitv_wait' "$NTDLL"
+  grep -Fq 'wine_fsync_waitv_wake' "$SERVER"
+  grep -Fq 'wine_fsync_waitv_wake' "$NTDLL"
+  grep -Fq 'unsigned int shm_idx;' "$NTDLL"
+  grep -Fq 'wait_keys[MAXIMUM_WAIT_OBJECTS + 1]' "$NTDLL"
+  grep -Fq 'obj->shm_idx' "$NTDLL"
+  grep -Fq 'futex_wait_multiple( futexes, waitcount, wait_keys,' "$NTDLL"
+  grep -Fq 'fallback_waiters' "$NTDLL"
+  grep -Fq 'alert_fd = fd = reply->sync_shm_idx' "$NTDLL_SYNC"
+  grep -Fq "Android FSYNC: upstream shared-futex emulation" "$WINE/../android-patch-application.txt"
+  echo "PASS: selective waiter registry lifecycle and object-key wiring"
+}
 
-# All object wake sites must notify only slots registered for that object.
-if [[ "$(grep -c 'android_fsync_notify_waiters' "$SERVER")" -lt 3 ]]; then
-  echo "server event/abandoned-mutex notification hooks are incomplete" >&2
-  exit 1
-fi
-grep -A6 -F 'static inline int futex_wake(' "$NTDLL" | grep -Fq 'android_fsync_notify_waiters( shm_idx, val );'
+check_hooks() {
+  if [[ "$(grep -c 'android_fsync_notify_waiters' "$SERVER")" -lt 3 ]]; then
+    echo "server event/abandoned-mutex notification hooks are incomplete" >&2
+    exit 1
+  fi
+  grep -A6 -F 'static inline int futex_wake(' "$NTDLL" | grep -Fq 'android_fsync_notify_waiters( shm_idx, val );'
+  grep -Fq 'futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );' "$NTDLL"
+  grep -Fq 'futex_wake( &event->signaled, INT_MAX, obj.shm_idx );' "$NTDLL"
+  grep -Fq 'futex_wake( &mutex->tid, INT_MAX, obj.shm_idx );' "$NTDLL"
+  echo "PASS: object-specific wake hooks"
+}
 
-# No Android FSYNC path may retain a DRM syncobj dependency.
-if grep -R -nE 'drmsync_|DRMSYNC_IOCTL|fsync_drm_export_fd|fsync_import_drm_fd|fsync_destroy_drm_handle|fsync_apc_drm_handle' \
-    "$WINE/server" "$WINE/dlls/ntdll"; then
-  echo "unexpected DRM syncobj dependency remains in Android FSYNC path" >&2
-  exit 1
-fi
+check_no_drm() {
+  if grep -R -nE 'drmsync_|DRMSYNC_IOCTL|fsync_drm_export_fd|fsync_import_drm_fd|fsync_destroy_drm_handle|fsync_apc_drm_handle' \
+      "$WINE/server" "$WINE/dlls/ntdll"; then
+    echo "unexpected DRM syncobj dependency remains in Android FSYNC path" >&2
+    exit 1
+  fi
+  echo "PASS: no DRM syncobj dependencies"
+}
 
-# Compile the exact Android ntdll wait/wake helper block from patched Wine.
-python3 - "$NTDLL" "$WINE/android" <<'PY'
+check_compile_helper() {
+  python3 - "$NTDLL" "$WINE/android" <<'PY'
 import pathlib
 import subprocess
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-start = source.find("#ifdef __ANDROID__\nstatic int android_futex_wait_multiple_sequence")
+start = source.find("#ifdef __ANDROID__\\nstatic int android_futex_wait_multiple_sequence")
 if start < 0:
     raise SystemExit("could not locate Android selective wait helper block")
-end = source.find("\n#endif", start)
+end = source.find("\\n#endif", start)
 if end < 0:
     raise SystemExit("could not locate end of Android selective wait helper block")
-helper = source[start:end + len("\n#endif")]
+helper = source[start:end + len("\\n#endif")]
 
 harness = r"""
 #define _GNU_SOURCE
@@ -105,5 +117,24 @@ subprocess.run(
     input=harness, text=True, check=True
 )
 PY
+  echo "PASS: extracted Wine Android futex helper compiles"
+}
 
-echo "Android FSYNC selective registry source integration: PASS"
+case "$CHECK" in
+  layout) check_layout ;;
+  registry) check_registry ;;
+  hooks) check_hooks ;;
+  no-drm) check_no_drm ;;
+  compile) check_compile_helper ;;
+  all)
+    check_layout
+    check_registry
+    check_hooks
+    check_no_drm
+    check_compile_helper
+    ;;
+  *)
+    echo "unknown FSYNC integration check: $CHECK" >&2
+    exit 2
+    ;;
+esac
