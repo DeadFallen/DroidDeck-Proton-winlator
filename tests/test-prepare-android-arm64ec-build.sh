@@ -116,6 +116,7 @@ grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine-preloader "$OUTPUT_DIR/bin/wine-p
 ! grep -Fq 'GSTREAMER_' "$TARGET"
 grep -Fq 'export RUNTIME_PATH="/data/data/com.winlator.cmod/files/imagefs/usr"' "$TARGET"
 grep -Fq 'export LDFLAGS=' "$TARGET"
+grep -Fq -- '-Wl,--build-id=sha1' "$TARGET"
 # RUNPATH quoting is validated end-to-end through Bash, GNU Make and the recipe shell below.
 grep -Fq 'export enable_wineopenxr=no' "$TARGET"
 for symbol in libandroid_shmget libandroid_shmat libandroid_shmdt libandroid_shmctl; do
