@@ -132,6 +132,7 @@ MAKE
   export CAPTURE_ARGS="$TMP/link-test/link-args.txt"
   make -C "$TMP/link-test"
 )
+cat "$TMP/link-test/link-args.txt"
 grep -Fxq -- '-Wl,-rpath,$ORIGIN/../..' "$TMP/link-test/link-args.txt"
 # From lib/wine/aarch64-unix, two parent levels resolve to component/lib.
 mkdir -p "$TMP/component/lib/wine/aarch64-unix"
