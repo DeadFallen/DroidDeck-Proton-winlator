@@ -673,7 +673,7 @@ if report.is_file():
         if len(fields) == 2 and fields[1] == "dlls_win32u_opengl.c.patch" and fields[0] == "MANUAL_PORT_REQUIRED":
             lines[index] = f"{'MANUALLY_PORTED':22} {fields[1]}"
     lines.append("PORT_NOTE              dlls_win32u_opengl.c.patch: EGL_OPENGL_API rebinding, WINE_EGL_LIBRARY override and GL_TEXTURE_BINDING_2D fix ported; Android direct-present bridge intentionally skipped.")
-    report.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 if 'case IMAGE_FILE_MACHINE_AMD64:\\n#ifdef __aarch64__' not in text:
     raise SystemExit("Winlator ARM64EC PE directory adaptation did not persist")
