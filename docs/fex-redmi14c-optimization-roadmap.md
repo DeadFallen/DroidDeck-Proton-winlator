@@ -34,6 +34,7 @@
 - [x] Default emulator для контейнера — `FEXCore`; default package identifier/version — `2611` (`DefaultVersion.FEXCORE`), bundled asset — `app/src/main/assets/fexcore/fexcore-2611.tzst`.
 - [x] ARM64EC launch path выбирает `HODLL=libwow64fex.dll` для FEXCore; альтернативный путь выбирает `wowbox64.dll`.
 - [x] Android reference patch в `dlls/wow64/syscall.c` читает `HODLL` из environment и использует его как имя CPU DLL до registry/default selection; это подтверждённая точка подключения Winlator → Wine WoW64 → FEXCore.
+- [x] В Wine 11.19 зафиксирован WoW64 CPU DLL ABI: `process_init()` загружает выбранный HODLL из host wow64 directory и разрешает `BTCpuGetBopCode`, `BTCpuGetContext`, `BTCpuSetContext`, `BTCpuProcessInit`, `BTCpuThreadInit`, `BTCpuSimulate`, memory/cache notification callbacks, process/thread teardown и `__wine_get_unix_opcode`. `Wow64Transition` и syscall dispatcher связываются с `BTCpuGetBopCode()`.
 - [x] FEXCore package интегрируется в ImageFS: DLL-компоненты в Wine `system32`, Unix libraries в `usr/lib/wine/aarch64-unix`; launcher проверяет наличие `libarm64ecfex.so` и `libwow64fex.so`.
 - [x] Контейнер хранит отдельно выбранные `fexcoreVersion` и `fexcorePreset`; FEXCore preset environment variables добавляются при запуске. Default preset — `INTERMEDIATE`.
 - [x] FEXCore version picker получает установленные профили через `ContentsManager`; это отдельный Winlator content/runtime mechanism, не часть Proton package.
