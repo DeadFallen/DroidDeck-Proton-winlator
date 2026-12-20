@@ -48,4 +48,52 @@ if [[ "$(grep -c 'android_fsync_notify_waiters' "$SERVER")" -lt 3 ]]; then
 fi
 grep -A5 -F 'static inline int futex_wake(' "$NTDLL" | grep -Fq 'android_fsync_notify_waiters();'
 
+# Compile the exact Android wait helper extracted from the patched Wine source
+# against Linux futex headers, with a tiny stand-in for Wine's shared mapper.
+python3 - "$NTDLL" <<'PY'
+import pathlib
+import subprocess
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+start = source.find("#ifdef __ANDROID__\\nstatic uint32_t *android_fsync_waitv_sequence(void)")
+if start < 0:
+    raise SystemExit("could not locate Android futex helper block")
+end = source.find("\\n#endif", start)
+if end < 0:
+    raise SystemExit("could not locate end of Android futex helper block")
+helper = source[start:end + len("\\n#endif")]
+
+harness = r"""
+#define _GNU_SOURCE
+#define __ANDROID__ 1
+#include <errno.h>
+#include <limits.h>
+#include <linux/futex.h>
+#include <stdint.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+#ifndef FUTEX_32
+#define FUTEX_32 2
+#endif
+struct wine_futex_waitv { uint64_t val; uint64_t uaddr; uint32_t flags; uint32_t __reserved; };
+#define futex_waitv wine_futex_waitv
+struct timespec64 { long long tv_sec; long long tv_nsec; };
+static uint32_t object_word;
+static void *get_shm(unsigned int idx) { static uint32_t sequence; (void)idx; return &sequence; }
+""" + helper + r"""
+int main(void)
+{
+    struct futex_waitv waiter = { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 };
+    android_fsync_notify_waiters();
+    return android_futex_wait_multiple(&waiter, 1, NULL, CLOCK_MONOTONIC);
+}
+"""
+subprocess.run(
+    ["cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "-"],
+    input=harness, text=True, check=True
+)
+PY
+
 echo "Android FSYNC non-DRM source integration: PASS"
