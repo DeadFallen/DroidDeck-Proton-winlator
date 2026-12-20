@@ -23,6 +23,8 @@ ln -s ../lib/wine/aarch64-unix/wine "$ANDROID/bin/wine"
 
 touch "$ANDROID/lib/wine/aarch64-unix/ntdll.so"
 touch "$ANDROID/lib/wine/aarch64-unix/winedmo.so"
+touch "$ANDROID/lib/libandroid-sysvshm.so"
+touch "$ANDROID/lib/wine/aarch64-unix/winex11.so"
 touch "$ANDROID/lib/wine/aarch64-windows/ntdll.dll"
 touch "$ANDROID/lib/wine/aarch64-windows/winedmo.dll"
 touch "$ANDROID/lib/wine/i386-windows/ntdll.dll"
