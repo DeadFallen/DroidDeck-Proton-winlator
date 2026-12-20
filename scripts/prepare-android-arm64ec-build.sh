@@ -112,7 +112,7 @@ elif new_runtime not in s:
     raise SystemExit("unrecognized runtime library path; refusing to guess")
 
 old_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"'
-new_ldflags = "export LDFLAGS=\"-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,'\\$\\$ORIGIN/../..' -Wl,-z,max-page-size=16384\""
+new_ldflags = "export LDFLAGS=\"-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,'\\$ORIGIN/../..' -Wl,-z,max-page-size=16384\""
 if old_ldflags in s:
     s = s.replace(old_ldflags, new_ldflags, 1)
 elif new_ldflags not in s:
