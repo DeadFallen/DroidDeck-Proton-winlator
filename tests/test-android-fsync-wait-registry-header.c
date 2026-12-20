@@ -262,6 +262,109 @@ static void test_selective_wake(struct shared_test *shared)
               "all wait slots released");
 }
 
+static unsigned int find_slot_for_pid(struct wine_fsync_waitv_registry *registry, pid_t pid)
+{
+    unsigned int word;
+    for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+    {
+        uint64_t used = __atomic_load_n(&registry->used[word], __ATOMIC_ACQUIRE);
+        while (used)
+        {
+            unsigned int bit = (unsigned int)__builtin_ctzll(used);
+            unsigned int index = word * 64 + bit;
+            uint64_t owner = __atomic_load_n(&registry->slots[index].owner, __ATOMIC_ACQUIRE);
+            used &= used - 1;
+            if ((uint32_t)(owner >> 32) == (uint32_t)pid) return index;
+        }
+    }
+    return WINE_FSYNC_WAITV_SLOTS;
+}
+
+static void test_slot_reuse(struct shared_test *shared)
+{
+    struct wine_fsync_waitv_entry first_entries[2] = {
+        { &shared->words[0][0], 0, 901 },
+        { &shared->words[0][1], 0, 902 }
+    };
+    struct wine_fsync_waitv_entry second_entries[2] = {
+        { &shared->words[0][0], 0, 903 },
+        { &shared->words[0][1], 0, 904 }
+    };
+    pid_t child;
+    unsigned int attempt, first_slot, second_slot;
+    int status = 0;
+
+    shared->words[0][0] = 0;
+    shared->words[0][1] = 0;
+    shared->ready[0] = 0;
+    shared->results[0] = -99;
+
+    child = fork();
+    check(child >= 0, "fork first slot-reuse waiter");
+    if (!child)
+    {
+        struct timespec deadline;
+        deadline_after(&deadline, 3000);
+        __atomic_store_n(&shared->ready[0], 1, __ATOMIC_RELEASE);
+        shared->results[0] = wine_fsync_waitv_wait(&shared->registry, first_entries, 2,
+                                                    &deadline, CLOCK_MONOTONIC);
+        _exit(0);
+    }
+    while (!__atomic_load_n(&shared->ready[0], __ATOMIC_ACQUIRE)) usleep(1000);
+    for (attempt = 0; attempt < 2000; ++attempt)
+    {
+        first_slot = find_slot_for_pid(&shared->registry, child);
+        if (first_slot < WINE_FSYNC_WAITV_SLOTS) break;
+        usleep(1000);
+    }
+    check(attempt < 2000, "first waiter registers a slot");
+    __atomic_store_n(&shared->words[0][0], 1, __ATOMIC_SEQ_CST);
+    check(wine_fsync_waitv_wake(&shared->registry, 901, INT_MAX) == 1,
+          "first waiter receives its object wake");
+    check(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "first slot-reuse waiter exits");
+    check(shared->results[0] == 0, "first waiter returns the first object index");
+    check(!(__atomic_load_n(&shared->registry.used[first_slot >> 6], __ATOMIC_ACQUIRE) &
+            (1ull << (first_slot & 63))), "first waiter releases its slot");
+
+    shared->words[0][0] = 0;
+    shared->words[0][1] = 0;
+    shared->ready[0] = 0;
+    shared->results[0] = -99;
+    child = fork();
+    check(child >= 0, "fork second slot-reuse waiter");
+    if (!child)
+    {
+        struct timespec deadline;
+        deadline_after(&deadline, 3000);
+        __atomic_store_n(&shared->ready[0], 1, __ATOMIC_RELEASE);
+        shared->results[0] = wine_fsync_waitv_wait(&shared->registry, second_entries, 2,
+                                                    &deadline, CLOCK_MONOTONIC);
+        _exit(0);
+    }
+    while (!__atomic_load_n(&shared->ready[0], __ATOMIC_ACQUIRE)) usleep(1000);
+    for (attempt = 0; attempt < 2000; ++attempt)
+    {
+        second_slot = find_slot_for_pid(&shared->registry, child);
+        if (second_slot < WINE_FSYNC_WAITV_SLOTS) break;
+        usleep(1000);
+    }
+    check(attempt < 2000, "second waiter registers a slot");
+    check(second_slot == first_slot, "released slot is reused by the next waiter");
+
+    check(wine_fsync_waitv_wake(&shared->registry, 901, INT_MAX) == 0,
+          "old object key cannot wake a reused slot");
+    check(waitpid(child, &status, WNOHANG) == 0,
+          "old object notification leaves the new waiter asleep");
+
+    __atomic_store_n(&shared->words[0][1], 1, __ATOMIC_SEQ_CST);
+    check(wine_fsync_waitv_wake(&shared->registry, 904, INT_MAX) == 1,
+          "new object key wakes the reused slot");
+    check(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "second slot-reuse waiter exits");
+    check(shared->results[0] == 1, "reused slot reports the new object's index");
+}
+
 static void ignore_signal(int signal_number)
 {
     (void)signal_number;
@@ -366,6 +469,7 @@ int main(void)
     wine_fsync_waitv_registry_init(&shared->registry);
     test_timeout_and_early_state(shared);
     test_selective_wake(shared);
+    test_slot_reuse(shared);
     test_eintr(shared);
     test_dead_slot_sweep(shared);
     puts("Android FSYNC shared selective registry header: PASS");
