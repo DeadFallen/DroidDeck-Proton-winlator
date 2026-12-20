@@ -234,7 +234,6 @@ static int registry_waitv(struct wait_registry *registry, const struct wait_entr
             errno = EINVAL;
             return -1;
         }
-        if (i && count == 1) return -1;
     }
 
     if (count == 1)
@@ -335,8 +334,16 @@ static int all_registered(struct wait_registry *registry, unsigned int count)
     for (i = 0; i < REGISTRY_SLOTS; ++i)
         if (used & (1ull << i))
         {
-            if (__atomic_load_n(&registry->slots[i].count, __ATOMIC_ACQUIRE) != 2)
-                return 0;
+            struct wait_slot *slot = &registry->slots[i];
+            uint32_t key_index, key_count = __atomic_load_n(&slot->count, __ATOMIC_ACQUIRE);
+            if (key_count != 2) return 0;
+            for (key_index = 0; key_index < key_count; ++key_index)
+            {
+                uint32_t bucket = bucket_for(__atomic_load_n(&slot->keys[key_index], __ATOMIC_RELAXED));
+                if (!(__atomic_load_n(&registry->buckets[bucket].slots, __ATOMIC_ACQUIRE) &
+                      (1ull << i)))
+                    return 0;
+            }
             ++found;
         }
     return found == count;
