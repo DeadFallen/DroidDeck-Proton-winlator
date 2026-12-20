@@ -12,7 +12,7 @@ cat > "$TMP/repo/wine/android/android_sysvshm/android_sysvshm.c" <<'SHM'
 typedef int key_t;
 struct shmid_ds { int dummy; };
 int shmget(key_t key, size_t size, int flags) { return 0; }
-void *shmat(int shmid, const void *addr, int flags) { return 0; }
+void* shmat(int shmid, const void *addr, int flags) { return 0; }
 int shmdt(const void *addr) { return 0; }
 int shmctl(int shmid, int cmd, struct shmid_ds *buf) { return 0; }
 SHM
@@ -88,7 +88,7 @@ grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine-preloader "$OUTPUT_DIR/bin/wine-p
 ! grep -Fq 'GSTREAMER_' "$TARGET"
 grep -Fq 'export RUNTIME_PATH="/data/data/com.winlator.cmod/files/imagefs/usr"' "$TARGET"
 grep -Fq 'export LDFLAGS=' "$TARGET"
-grep -Fq '\\\$\$ORIGIN/../..' "$TARGET"
+grep -Fq '\\\$ORIGIN/../..' "$TARGET"
 grep -Fq 'export enable_wineopenxr=no' "$TARGET"
 for symbol in libandroid_shmget libandroid_shmat libandroid_shmdt libandroid_shmctl; do
   grep -Fq "$symbol" "$TMP/repo/wine/android/android_sysvshm/android_sysvshm.c"
