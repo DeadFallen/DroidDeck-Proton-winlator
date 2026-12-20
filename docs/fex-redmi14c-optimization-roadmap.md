@@ -123,12 +123,14 @@
 - [x] Compile-only job повторён после расширения regression tests и успешно собрал оба Wine FSYNC объекта на том же production source state (run 50667741346, commit 76578b8).
 - [x] Последняя compile-only проверка после усиления function-specific server hook tests также успешно собрала `server/fsync.o` и `dlls/ntdll/unix/fsync.o` (run 50668277259, commit a7bbe11).
 - [x] Compile-only проверка после добавления mixed FSYNC/server fallback успешно прошла configure и собрала оба объекта `server/fsync.o` и `dlls/ntdll/unix/fsync.o` (run 50669309705, commit 711bedab).
+- [x] Дополнительный host runtime harness проверил abandoned-mutex sentinel keyed wake и APC/no-key fallback (run 50669782906, commit 8e60acd).
 - [x] Повторный integration workflow на коммите с slot-reuse regression tests прошёл все source transformations, shared-memory/wake wiring checks, no-DRM checks, extracted helper compile и standalone tests (run 50667741333, commit 76578b8).
 - [x] Усилена server hook validation: CI теперь проверяет, что `fsync_set_event()` и `fsync_abandon_mutex()` каждый вызывают notifier с собственным `shm_idx`; проверка прошла (run 50668277275, commit a7bbe11).
 - [x] Добавлена защита mixed FSYNC/server waits с fallback на wineserver; integration workflow успешно применил patch и проверил путь fallback (run 50669309785, commit 711bedab).
 - [x] Code-level semantic audit закрывает wait-any/wait-all flow, alertable/APC fallback, abandoned-mutex sentinel и mixed FSYNC/server fallback; wait-all остаётся последовательным upstream алгоритмом с передачей `shm_idx` в `do_single_wait`.
 - [x] Host runtime harness проверил APC/no-key sequence fallback (run 50666583293) и standalone registry tests покрыли cross-process shared mmap, wait-any, timeout/clock, `EINTR` и notification races (run 50667741384).
-- [ ] Дождаться CI host runtime test abandoned-mutex sentinel (добавлен в run 50669782906) и затем провести runtime test на Redmi 14C.
+- [x] Host runtime harness проверил abandoned-mutex sentinel и keyed wake вместе с APC/no-key fallback (run 50669782906).
+- [ ] Провести runtime test FSYNC на Redmi 14C; host Linux harness и Android ARM64EC object compile не воспроизводят Android app seccomp policy.
 - [x] Registry slot reuse, stale wake/rearm, generation handling, dead waiter sweep и raw spurious wake покрыты regression tests; старый key не будит переиспользованный slot (runs 50667629208 и 50667741384).
 - [x] Разделены два случая ложного пробуждения: raw futex wake без изменения поколения просто возвращает waiter к ожиданию; stale registry notification меняет поколение, но при неизменном объекте waiter перевооружает слот и повторно проверяет состояние. Регрессионный тест повторных stale notifications прошёл (run 50667629208, commit 7c8f3ad).
 - [x] Добавлен regression test повторного использования того же registry slot: старый object key не будит нового waiter, новый key будит его штатно. Тест прошёл (run 50667741384, commit 76578b8).
