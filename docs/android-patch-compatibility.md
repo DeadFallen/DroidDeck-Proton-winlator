@@ -1,6 +1,6 @@
 # Android patch compatibility against DroidDeck-Proton 11-19.2
 
-Status: the source compatibility audit and configure-only checks have passed. The full Android Wine runtime and Winlator WCP have not yet been built.
+Status: the exact-source patch audit and Android ARM64EC build/package have passed in CI. Workflow run [50608058071](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/50608058071) built and packaged the Android Bionic runtime. Device launch is not yet successful: Wine exits during early ntdll initialization with SIGBUS under both PanVK and the system Mali driver.
 
 ## Exact source target
 
@@ -100,7 +100,11 @@ The packaging checks now require the helper library, its `winex11.so` dependency
 - The staged-install transformation test is being extended to execute a mocked `make install DESTDIR=...` path, not just inspect the generated shell script.
 - Configure smoke run [50582456543](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/50582456543) passed after the staging and SysVSHM changes, including the mocked install execution and AAudio detection.
 - The generic EGL/OpenGL fixes were added after that successful run; their new CI runs are pending and must pass before treating them as validated.
-- The full Wine runtime compile is still manual-only and has not been dispatched.
+- Full Android ARM64EC Wine runtime and Winlator WCP completed successfully in workflow [50608058071](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/50608058071), commit `8c1876f6c980c7f8fe94ce8e85c703da4eb0fe45`.
+- The user imported the WCP and created a container, but Wine crashes within about two seconds with `SIGBUS / BUS_ADRERR` in `ntdll.so`. The same failure occurs with PanVK and the system Mali driver, so PanVK is not the immediate cause.
+- The crash tombstone gives `ntdll.so + 0x4c6c8` and further frames in the same library. The delivered binary was compiled with `-g0` and stripped with `llvm-strip --strip-all`, so the original artifact cannot be symbolized reliably.
+- The build now preserves minimal DWARF symbols separately, emits ELF Build IDs, and uploads a diagnostics artifact. Fast regression workflow [50613101830](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/50613101830) passed all three tests.
+- The full build workflow is now manual-only; no full build has been started for these diagnostics changes.
 
 ## Acceptance checklist
 
@@ -112,22 +116,24 @@ The packaging checks now require the helper library, its `winex11.so` dependency
 - [x] Staged-install and SysVSHM packaging checks pass on commit `a8e779bc0150cb465cec193049274d6f5e4443bb`.
 - [x] All 29 conflicting Android reference patches have documented keep/port/skip decisions.
 - [ ] Generic EGL/OpenGL fixes pass the next configure smoke and patch audit.
-- [ ] Full Android ARM64EC Wine runtime compiles and installs.
-- [ ] Final WCP passes ELF, dependency, symlink, prefix and profile checks.
-- [ ] WCP is imported and tested on the Redmi 14C.
+- [x] Full Android ARM64EC Wine runtime compiles and installs in CI.
+- [x] WCP passes static ELF, dependency, symlink, prefix and profile checks.
+- [x] WCP imports and creates a container on the Redmi 14C.
+- [ ] Wine startup and shell initialization complete successfully on the Redmi 14C.
 
 Until the unchecked items are complete, no artifact from the reference fork is a valid DroidDeck-Proton 11-19.2 Winlator deliverable.
 
-## Build-first priority (2026-12-20)
+## Current priority: diagnose early Wine startup failure (2026-12-20)
 
-**Current priority: finish compiling Proton 11.19.2 for Android Bionic ARM64EC and produce a valid Winlator WCP. Do not spend the next iteration expanding the patch-port audit.**
+The Android runtime and WCP now build successfully, but the first device launch fails before the Wine desktop appears. The failure reproduces with both the custom PanVK driver and the system Mali driver, so graphics-driver work is not the first target.
 
 Order of work:
-1. Fix blockers in the Android ARM64EC build and get the complete Wine runtime to compile and install.
-2. Validate the resulting runtime and package it as a Winlator WCP. No APK builds or intermediate phone installs.
-3. Once a usable WCP exists, return to the remaining Android reference patches and port the ones that are actually needed, one by one, against the pinned Wine 11.19 source.
-4. Re-run compatibility and packaging checks after each batch of patch changes.
+1. Preserve DWARF symbols and stable ELF Build IDs for crash-critical Android binaries without shipping debug data inside the WCP.
+2. Rebuild only after the diagnostics changes pass their fast CI tests; publish the separate debug-symbol artifact.
+3. Symbolize the device tombstone against the exact `ntdll.so` and Wine loader from that build.
+4. Trace the identified function into Wine 11.19 source, focusing on virtual memory, loader/preloader and ARM64EC startup only when the symbols support that direction.
+5. Implement a narrowly scoped Bionic/Winlator fix with a regression test, then produce a new WCP for device validation.
 
-The remaining reference patches are **deferred, not forgotten or automatically rejected**. Their existing PORT / PARTIAL PORT / SKIP decisions remain a review guide, not a reason to interrupt the current compile-first task. Do not blindly apply Wine 11.0 patches to Wine 11.19. Preserve Winlator's X11/DisplayX architecture and avoid importing Android direct-present/Eclipse-only bridges without a demonstrated requirement.
+The full build workflow is manual-only. No intermediate APKs or phone installs are part of this work. The existing PORT / PARTIAL PORT / SKIP decisions for the 80 Wine 11.0 reference patches remain semantic review decisions, not proof that every skipped feature is unnecessary. Preserve Winlator's X11/DisplayX architecture and do not import Eclipse-only or direct-present bridges without a demonstrated requirement.
 
-The manually ported generic OpenGL fixes remain part of the current source adaptation. The raw reference patch's `MANUAL_PORT_REQUIRED` audit label is not itself a build blocker; the meaningful checks are the actual port anchors and successful compilation.
+The current diagnostic instrumentation changes only build flags, symbol preservation, Build ID generation and CI artifacts. It does not yet alter Wine's runtime behavior.
