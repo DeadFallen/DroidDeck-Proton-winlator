@@ -1,0 +1,36 @@
+name: Android FSYNC selective waiter registry prototype
+
+on:
+  push:
+    branches:
+      - android-fsync-wait-registry
+    paths:
+      - ".github/workflows/test-android-fsync-wait-registry.yml"
+      - "tests/android-fsync-wait-registry-prototype.c"
+      - "tests/test-android-fsync-wait-registry.sh"
+      - "tests/android-fsync-futex-waitv-prototype.c"
+      - "tests/test-android-fsync-futex-waitv.c"
+      - "tests/test-android-fsync-futex-waitv.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fsync-wait-registry
+  cancel-in-progress: true
+
+jobs:
+  registry:
+    name: Selective waiter registration and wake tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run selective waiter registry tests
+        run: bash tests/test-android-fsync-wait-registry.sh
+
+      - name: Run shared-sequence baseline tests
+        run: bash tests/test-android-fsync-futex-waitv.sh
