@@ -137,8 +137,8 @@ jobs:
           make -C dlls/ntdll unix/fsync.o >>"$diagnostic_log" 2>&1
           compile_status=$?
           if [[ $compile_status -ne 0 ]]; then
-            echo "::error::ntdll FSYNC object compilation failed; showing compiler diagnostics only (not the full Wine build log)."
-            grep -E '(^|: )(fatal error:|error:|warning:)|No such file|not found|undefined reference|Error [0-9]' "$diagnostic_log" | tail -n 120 || true
+            echo "::error::ntdll FSYNC object compilation failed; showing only the targeted object-build log (not a Wine build log)."
+            tail -n 120 "$diagnostic_log" || true
             exit "$compile_status"
           fi
 
