@@ -85,6 +85,12 @@
 - [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics. Отдельно добавлен runtime harness для APC/no-key sequence fallback; он прошёл (run 50666583293).
 - [ ] Проверить registry slot reuse, stale wake, generation/owner validation, dead waiter cleanup и spurious wake retry.
 - [x] Разделены два случая ложного пробуждения: raw futex wake без изменения поколения просто возвращает waiter к ожиданию; stale registry notification меняет поколение, но при неизменном объекте waiter перевооружает слот и повторно проверяет состояние. Регрессионный тест повторных stale notifications прошёл (run 50667629208, commit 7c8f3ad).
+- [x] Добавлен regression test повторного использования того же registry slot: старый object key не будит нового waiter, новый key будит его штатно. Тест прошёл (run 50667741384, commit 76578b8).
+- [x] Standalone registry tests покрывают absolute monotonic timeout и передачу `EINTR`; оба сценария прошли в run 50667741384.
+- [x] Проверен upstream wait-all flow: он последовательно вызывает `do_single_wait`; Android patch передаёт `obj->shm_idx` для mutex и event, а wiring checks проверяют оба callsite. Это структурная проверка, не runtime proof.
+- [x] Проверен server-side abandoned-mutex notifier hook: `fsync_abandon_mutex()` уведомляет waiter registry по соответствующему `shm_idx`; полноценный abandoned-mutex runtime test ещё нужен.
+- [ ] Mixed FSYNC/server-object waits остаются upstream FIXME (`Can't wait on fsync and server objects at the same time`); не считать этот сценарий поддержанным.
+- [ ] Остался low-priority robustness вопрос: процесс, завершившийся внутри sequence fallback, может оставить `fallback_waiters` завышенным до перезапуска wineserver; это лишние global-sequence wakeups, а не подтверждённая потеря корректности.
 - [ ] Только после compile + semantic audit подготовить минимальный WCP для отдельного тест-плана. Не устанавливать его автоматически.
 
 Важно: CI compile и standalone tests не доказывают работу FSYNC в Android runtime и не доказывают прирост скорости.
