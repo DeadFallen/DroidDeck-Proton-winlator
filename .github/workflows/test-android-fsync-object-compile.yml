@@ -120,9 +120,27 @@ jobs:
 
       - name: Compile ntdll FSYNC object
         working-directory: wine
+        shell: bash
         run: |
-          set -euo pipefail
-          source build-scripts/build-step-arm64ec.sh --compile-fsync-objects
-          make -C dlls/ntdll unix/fsync.o
+          set -uo pipefail
+          diagnostic_log="$RUNNER_TEMP/ntdll-fsync-compile-diagnostics.txt"
+          : > "$diagnostic_log"
+
+          source build-scripts/build-step-arm64ec.sh --compile-fsync-objects >>"$diagnostic_log" 2>&1
+          setup_status=$?
+          if [[ $setup_status -ne 0 ]]; then
+            echo "::error::Android ARM64EC compile environment setup failed."
+            grep -E '(^|: )(fatal error:|error:)|No such file|not found|undefined reference' "$diagnostic_log" | tail -n 80 || true
+            exit "$setup_status"
+          fi
+
+          make -C dlls/ntdll unix/fsync.o >>"$diagnostic_log" 2>&1
+          compile_status=$?
+          if [[ $compile_status -ne 0 ]]; then
+            echo "::error::ntdll FSYNC object compilation failed; showing compiler diagnostics only (not the full Wine build log)."
+            grep -E '(^|: )(fatal error:|error:|warning:)|No such file|not found|undefined reference|Error [0-9]' "$diagnostic_log" | tail -n 120 || true
+            exit "$compile_status"
+          fi
+
           test -s dlls/ntdll/unix/fsync.o
           echo "PASS: dlls/ntdll/unix/fsync.o exists and is non-empty."
