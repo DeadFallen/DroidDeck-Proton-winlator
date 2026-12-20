@@ -81,9 +81,8 @@ cp -a "$ANDROID_TREE/lib" "$WORK/"
 cp -a "$ANDROID_TREE/share" "$WORK/"
 cp -a "$PREFIX_SOURCE/." "$WORK/.wine/"
 
-# The prefix generator links builtin DLLs back to its build tree. Winlator
-# copies the matching ARM64EC/WoW64 builtins from this component after
-# extracting prefixPack.txz, so remove only those build-tree links.
+# Remove only prefix links back to build-tree Wine DLLs. Winlator installs
+# the matching ARM64EC/WoW64 builtins from the component into system32/syswow64.
 while IFS= read -r -d '' link; do
   target="$(readlink "$link" || true)"
   case "$target" in
@@ -100,8 +99,10 @@ fi
 
 tar --format=gnu -I 'xz -T0 -6' -cf "$WORK/prefixPack.txz" -C "$WORK" .wine
 xz -t "$WORK/prefixPack.txz"
-tar -tJf "$WORK/prefixPack.txz" | grep -q '^\.wine/system\.reg$'
-tar -tJf "$WORK/prefixPack.txz" | grep -q '^\.wine/user\.reg$'
+# Do not pipe tar into grep under pipefail: grep exits early and tar gets SIGPIPE.
+tar -tJf "$WORK/prefixPack.txz" > "$WORK/prefixPack.list"
+grep -Fxq './.wine/system.reg' "$WORK/prefixPack.list" || grep -Fxq '.wine/system.reg' "$WORK/prefixPack.list"
+grep -Fxq './.wine/user.reg' "$WORK/prefixPack.list" || grep -Fxq '.wine/user.reg' "$WORK/prefixPack.list"
 
 python3 - "$WORK/profile.json" "$ANDROID_BUILD_INFO" "$PREFIX_BUILD_INFO" <<'PY'
 import json, pathlib, sys
@@ -114,11 +115,7 @@ profile = {
     "versionCode": 111902,
     "description": "DroidDeck-Proton 11-19.2 Android ARM64EC runtime for Winlator (Bionic).",
     "files": [],
-    "wine": {
-        "binPath": "bin",
-        "libPath": "lib",
-        "prefixPack": "prefixPack.txz"
-    }
+    "wine": {"binPath": "bin", "libPath": "lib", "prefixPack": "prefixPack.txz"}
 }
 profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
 info = {
@@ -130,19 +127,16 @@ info = {
     "runtime_payload": "Android ARM64 Wine only; no desktop Linux Unix runtime",
     "install_prefix": "/data/data/com.winlator.cmod/files/contents/Proton/11-19.2-arm64ec-111902",
     "runtime_library_path": "/data/data/com.winlator.cmod/files/imagefs/usr/lib",
-    "prefix_source": "Android Bionic ARM64EC Wine 11 prefix pack (validated at packaging time)",
+    "prefix_source": "Android Bionic ARM64EC Wine 11 prefix pack (validated at packaging time)"
 }
 if android_info_path and android_info_path.is_file():
     info["android_build_info"] = android_info_path.read_text(encoding="utf-8")
 if prefix_info_path and prefix_info_path.is_file():
     info["prefix_build_info"] = prefix_info_path.read_text(encoding="utf-8")
-(pathlib.Path(profile_path.parent) / "build-info.json").write_text(
-    json.dumps(info, indent=2) + "\n", encoding="utf-8"
-)
+(pathlib.Path(profile_path.parent) / "build-info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 PY
 
-tar --format=gnu -I 'xz -T0 -6' -cf "$OUTPUT" -C "$WORK" \
-  profile.json bin lib share prefixPack.txz build-info.json
+tar --format=gnu -I 'xz -T0 -6' -cf "$OUTPUT" -C "$WORK" profile.json bin lib share prefixPack.txz build-info.json
 xz -t "$OUTPUT"
 
 VERIFY="$WORK/verify"
