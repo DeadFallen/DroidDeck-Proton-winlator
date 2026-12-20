@@ -38,6 +38,9 @@ case "$mode" in
     -h)
         echo "  Machine: AArch64"
         ;;
+    -n)
+        echo "    Build ID: 0123456789abcdef0123456789abcdef01234567"
+        ;;
     -d)
         case "$target" in
             *winex11.so)
