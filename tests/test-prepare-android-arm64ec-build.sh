@@ -23,6 +23,8 @@ STEP0
 cat > "$TMP/repo/wine/build-scripts/build-step-arm64ec.sh" <<'STEP'
 #!/bin/bash
 export OUTPUT_DIR="$HOME/compiled-files-aarch64"
+export C_OPTS="-g0 -O2 -Wno-declaration-after-statement -Wno-implicit-function-declaration -Wno-int-conversion -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES"
+export CROSSCFLAGS="-g0 -O2"
 export deps="$HOME/termuxfs/aarch64/data/data/com.termux/files/usr"
 export RUNTIME_PATH="/data/data/com.termux/files/usr"
 export install_dir=$deps/../opt/wine
@@ -63,6 +65,10 @@ for arg in "$@"; do
     rm -rf $install_dir
     make -j"$(nproc)" || exit 1
   fi
+  if [ "$arg" == "--strip-test-anchor" ]; then
+    echo "Stripping binaries with llvm-strip to shrink the tree..."
+  fi
+
   if [ "$arg" == "--install" ]; then
     mkdir -p $OUTPUT_DIR/bin
     mkdir -p $OUTPUT_DIR/lib
@@ -94,6 +100,10 @@ TARGET="$TMP/repo/wine/build-scripts/build-step-arm64ec.sh"
 bash -n "$TARGET"
 grep -Fq 'export install_dir=/data/data/com.winlator.cmod/files/contents/Proton/11-19.2-arm64ec-111902' "$TARGET"
 grep -Fq 'export install_stage_dir="$OUTPUT_DIR/stage"' "$TARGET"
+grep -Fq 'export C_OPTS="-g1 -O2' "$TARGET"
+grep -Fq 'export CROSSCFLAGS="-g0 -O2"' "$TARGET"
+grep -Fq 'PORT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"' "$TARGET"
+grep -Fq 'preserve-android-debug-symbols.sh' "$TARGET"
 grep -Fq 'make install DESTDIR="$install_stage_dir"' "$TARGET"
 grep -Fq 'STAGED_PREFIX="$install_stage_dir$install_dir"' "$TARGET"
 grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine "$OUTPUT_DIR/bin/wine"' "$TARGET"
