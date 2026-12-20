@@ -20,7 +20,7 @@ s = arm64ec.read_text(encoding="utf-8")
 
 # Preserve minimal DWARF for the native Android side so device tombstones can
 # be symbolized. Keep the Windows PE cross-build optimized without debug bloat.
-port_root = 'PORT_ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"'
+port_root = 'PORT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"'
 if port_root not in s:
     shebang = "#!/bin/bash\n"
     if not s.startswith(shebang):
