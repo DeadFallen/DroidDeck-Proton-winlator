@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch'
     name: Android ARM64EC Wine (Bionic)
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -93,6 +93,7 @@ jobs:
         run: |
           bash tests/test-prepare-android-arm64ec-build.sh
           bash tests/test-validate-android-runtime-tree.sh
+          bash tests/test-preserve-android-debug-symbols.sh
 
       - name: Generate Wine build system
         working-directory: wine
@@ -112,6 +113,9 @@ jobs:
 
       - name: Validate Android-only runtime tree
         run: bash scripts/validate-android-runtime-tree.sh "$HOME/compiled-files-aarch64"
+
+      - name: Archive Android Wine debug symbols for crash analysis
+        run: tar -czf "$GITHUB_WORKSPACE/android-arm64ec-debug-symbols.tar.gz" -C "$HOME/compiled-files-aarch64" debug-symbols
 
       - name: Release build-only disk space
         run: |
@@ -167,6 +171,14 @@ jobs:
             proton-11-19.2-arm64ec.wcp.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Android Wine debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64ec-debug-symbols
+          path: android-arm64ec-debug-symbols.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Preserve diagnostics on failure
         if: failure()
