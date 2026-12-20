@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CHECK="${1:-all}"
-WINE="${2:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../wine" && pwd)}"
+DEFAULT_WINE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../wine" && pwd)"
+case "${1:-}" in
+  layout|registry|hooks|no-drm|compile|all)
+    CHECK="${1:-all}"
+    WINE="${2:-$DEFAULT_WINE}"
+    ;;
+  *)
+    # Backward compatibility: a lone argument is the Wine source path.
+    CHECK=all
+    WINE="${1:-$DEFAULT_WINE}"
+    ;;
+esac
 SERVER="$WINE/server/fsync.c"
 NTDLL="$WINE/dlls/ntdll/unix/fsync.c"
 SERVER_INPROC="$WINE/server/inproc_sync.c"
