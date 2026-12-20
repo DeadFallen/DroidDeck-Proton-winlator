@@ -81,8 +81,10 @@
 - [x] Targeted Android ARM64EC compile-only job ранее успешно собрал `dlls/ntdll/unix/fsync.o` (GitHub Actions run 50660333045).
 - [x] FSYNC integration validation workflow прошёл все структурные проверки и standalone tests (run 50660333096).
 - [x] Compile-only Android ARM64EC workflow успешно собрал `server/fsync.o` и `dlls/ntdll/unix/fsync.o` на актуальном source state (run 50661742187, attempt 2).
+- [x] Повторная compile-only проверка актуального FSYNC source state успешно собрала оба объекта `server/fsync.o` и `dlls/ntdll/unix/fsync.o` (run 50666583268).
 - [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics. Отдельно добавлен runtime harness для APC/no-key sequence fallback; он прошёл (run 50666583293).
 - [ ] Проверить registry slot reuse, stale wake, generation/owner validation, dead waiter cleanup и spurious wake retry.
+- [x] Разделены два случая ложного пробуждения: raw futex wake без изменения поколения просто возвращает waiter к ожиданию; stale registry notification меняет поколение, но при неизменном объекте waiter перевооружает слот и повторно проверяет состояние. Регрессионный тест повторных stale notifications прошёл (run 50667629208, commit 7c8f3ad).
 - [ ] Только после compile + semantic audit подготовить минимальный WCP для отдельного тест-плана. Не устанавливать его автоматически.
 
 Важно: CI compile и standalone tests не доказывают работу FSYNC в Android runtime и не доказывают прирост скорости.
