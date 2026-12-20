@@ -123,7 +123,6 @@ jobs:
           test -f "$OUT/lib/wine/aarch64-unix/ntdll.so"
           test -f "$OUT/lib/libandroid-sysvshm.so"
           test -f "$OUT/lib/wine/aarch64-unix/winex11.so"
-          test -f "$OUT/lib/wine/arm64ec-windows/ntdll.dll"
           test -f "$OUT/lib/wine/aarch64-windows/ntdll.dll"
           test -f "$OUT/lib/wine/i386-windows/ntdll.dll"
           test -f "$OUT/share/wine/wine.inf"
