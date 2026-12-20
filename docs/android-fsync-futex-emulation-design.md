@@ -66,7 +66,26 @@ substantially harder registration, teardown, and race semantics.
 
 ## Current status
 
-The standalone prototype and CI test validate sequence-based wait-any,
-absolute timeout, early-notification safety, and cross-process spurious-wake
-handling. They do not yet modify Wine sources or prove FSYNC object semantics,
-APC behavior, wait-all, abandoned mutex handling, or performance on Android.
+The implementation has moved beyond the original global-sequence prototype.
+Wine's Android path now uses a shared selective waiter registry keyed by FSYNC
+shared-memory index. Multi-object wait-any vectors register against their
+object keys; one-object waits retain the direct object-futex path. The global
+sequence futex is retained only for unknown keys or registry exhaustion, which
+currently includes alertable APC vectors.
+
+Host CI covers:
+- cross-process registration, selective wake, timeout, EINTR, slot reuse,
+  dead-waiter reclamation, and spurious-wake rearming;
+- APC/no-key fallback through the shared sequence futex;
+- abandoned-mutex sentinel notification for a keyed multi-object waiter;
+- the wait-all first phase's sequential single-object futex waits, including
+  the ordinary object FUTEX_WAKE that follows the registry notification;
+- transformation/wiring checks and compile-only builds of both Wine FSYNC
+  objects (server/fsync.o and dlls/ntdll/unix/fsync.o).
+
+The wait-all check exercises the actual single-object wait primitive and
+notification ordering used by Wine's sequential wait-all loop. It is not a
+full proof of wait-all resource acquisition/rollback semantics, nor does host
+CI reproduce Android's app seccomp policy. Performance, end-to-end Wine object
+semantics, and runtime behavior on the Redmi 14C remain unverified. Do not mark
+FSYNC ready until the device test passes.
