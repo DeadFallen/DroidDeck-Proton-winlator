@@ -333,16 +333,35 @@ static inline int wine_fsync_waitv_wait(struct wine_fsync_waitv_registry *regist
         return result;
     }
 
-    while (__atomic_load_n(&slot->futex_word, __ATOMIC_ACQUIRE) == expected_word)
+    for (;;)
     {
-        long ret = wine_fsync_waitv_futex_wait(&slot->futex_word, expected_word,
-                                               deadline, clock_id);
-        if (ret == -1)
+        while (__atomic_load_n(&slot->futex_word, __ATOMIC_ACQUIRE) == expected_word)
         {
-            if (errno == EAGAIN) continue;
-            error = errno;
-            break;
+            long ret = wine_fsync_waitv_futex_wait(&slot->futex_word, expected_word,
+                                                   deadline, clock_id);
+            if (ret == -1)
+            {
+                if (errno == EAGAIN) continue;
+                error = errno;
+                break;
+            }
         }
+        if (error) break;
+
+        result = wine_fsync_waitv_changed(entries, count);
+        if (result >= 0) break;
+
+        /*
+         * A stale/spurious wake is not a successful wait-any result. Re-arm
+         * with a fresh generation while remaining registered, then recheck
+         * object state to close the signal-before-rearm race.
+         */
+        expected_word += 2;
+        if (!expected_word) expected_word = 2;
+        __atomic_store_n(&slot->futex_word, expected_word, __ATOMIC_RELEASE);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        result = wine_fsync_waitv_changed(entries, count);
+        if (result >= 0) break;
     }
 
     wine_fsync_waitv_release(registry, slot_index);
@@ -352,8 +371,7 @@ static inline int wine_fsync_waitv_wait(struct wine_fsync_waitv_registry *regist
         return -1;
     }
 
-    result = wine_fsync_waitv_changed(entries, count);
-    return result < 0 ? 0 : result;
+    return result;
 }
 
 #endif /* WINE_ANDROID_FSYNC_WAITV_H */
