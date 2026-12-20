@@ -121,6 +121,8 @@ jobs:
           test -x "$OUT/bin/wine"
           test -x "$OUT/bin/wineserver"
           test -f "$OUT/lib/wine/aarch64-unix/ntdll.so"
+          test -f "$OUT/lib/libandroid-sysvshm.so"
+          test -f "$OUT/lib/wine/aarch64-unix/winex11.so"
           test -f "$OUT/lib/wine/aarch64-windows/ntdll.dll"
           test -f "$OUT/lib/wine/i386-windows/ntdll.dll"
           test -f "$OUT/share/wine/wine.inf"
@@ -130,6 +132,8 @@ jobs:
           interp="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
           test "$interp" = "/system/bin/linker64"
           readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -q AArch64
+          readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -q "libandroid-sysvshm.so"
+          readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -Fq '$ORIGIN/../../..'
 
           # The build sysroot is TermuxFS, but runtime libraries come from the
           # Winlator ImageFs. Reject binaries that still point at the build host.
