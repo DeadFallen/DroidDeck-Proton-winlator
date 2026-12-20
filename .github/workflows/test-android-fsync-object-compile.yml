@@ -1,4 +1,5 @@
 name: Android FSYNC object compile verification
+# This workflow compiles two Wine objects only; it never packages or installs a runtime.
 
 on:
   push:
