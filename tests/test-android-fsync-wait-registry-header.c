@@ -159,45 +159,64 @@ static void test_selective_wake(struct shared_test *shared)
             usleep(1000);
         }
         check(attempt < 2000, "spurious futex wake reaches the selected waiter");
+        for (attempt = 0; attempt < 50; ++attempt)
+        {
+            check(waitpid(children[0], &status, WNOHANG) == 0,
+                  "raw spurious wake does not complete wait-any");
+            check(__atomic_load_n(&shared->registry.slots[slot_index].futex_word,
+                                  __ATOMIC_ACQUIRE) == expected_word,
+                  "raw spurious wake leaves the registry generation unchanged");
+            usleep(1000);
+        }
+
+        /* Model a stale registry notification: the slot generation changes,
+         * but none of the registered object words has changed. */
         {
             uint32_t next_generation = expected_word + 2;
+            uint32_t armed = expected_word;
             if (!next_generation) next_generation = 2;
-
+            check(__atomic_compare_exchange_n(
+                      &shared->registry.slots[slot_index].futex_word, &armed,
+                      expected_word | 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED),
+                  "inject stale registry notification");
+            check(wine_fsync_waitv_futex_wake(
+                      &shared->registry.slots[slot_index].futex_word, 1) == 1,
+                  "stale registry notification wakes the waiter");
             for (attempt = 0; attempt < 2000; ++attempt)
             {
                 uint32_t current = __atomic_load_n(
                     &shared->registry.slots[slot_index].futex_word, __ATOMIC_ACQUIRE);
                 check(waitpid(children[0], &status, WNOHANG) == 0,
-                      "spurious wake does not complete wait-any");
+                      "stale registry notification does not complete wait-any");
                 if (current == next_generation) break;
                 usleep(1000);
             }
-            check(attempt < 2000, "spurious wake rearms the waiter with a fresh generation");
-            check(!(next_generation & 1), "rearmed waiter generation is even");
+            check(attempt < 2000, "stale registry notification rearms with a fresh generation");
             expected_word = next_generation;
         }
 
-        /* A second spurious wake must re-arm again rather than report success. */
-        for (attempt = 0; attempt < 2000; ++attempt)
-        {
-            if (wine_fsync_waitv_futex_wake(&shared->registry.slots[slot_index].futex_word, 1) == 1)
-                break;
-            usleep(1000);
-        }
-        check(attempt < 2000, "second spurious futex wake reaches the rearmed waiter");
+        /* A second stale notification must also be harmless. */
         {
             uint32_t next_generation = expected_word + 2;
+            uint32_t armed = expected_word;
             if (!next_generation) next_generation = 2;
+            check(__atomic_compare_exchange_n(
+                      &shared->registry.slots[slot_index].futex_word, &armed,
+                      expected_word | 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED),
+                  "inject second stale registry notification");
+            check(wine_fsync_waitv_futex_wake(
+                      &shared->registry.slots[slot_index].futex_word, 1) == 1,
+                  "second stale notification wakes the waiter");
             for (attempt = 0; attempt < 2000; ++attempt)
             {
                 uint32_t current = __atomic_load_n(
                     &shared->registry.slots[slot_index].futex_word, __ATOMIC_ACQUIRE);
                 check(waitpid(children[0], &status, WNOHANG) == 0,
-                      "second spurious wake does not complete wait-any");
+                      "second stale notification does not complete wait-any");
                 if (current == next_generation) break;
                 usleep(1000);
             }
-            check(attempt < 2000, "second spurious wake rearms with another generation");
+            check(attempt < 2000, "second stale notification rearms with another generation");
         }
     }
 
