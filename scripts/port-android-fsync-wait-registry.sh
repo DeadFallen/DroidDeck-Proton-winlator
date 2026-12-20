@@ -107,7 +107,7 @@ insert = """    shm_fd = shm_open( shm_name, O_RDWR | O_CREAT | O_EXCL, 0644 );
     waitv_shm_fd = shm_open( waitv_shm_name, O_RDWR | O_CREAT | O_EXCL, 0600 );
     if (waitv_shm_fd == -1)
         fatal_error( "fsync: cannot create wait registry: %s\\n", strerror(errno) );
-    if (ftruncate( waitv_shm_fd, sizeof(*waitv_registry) ) == -1)
+    if (ftruncate( waitv_shm_fd, (off_t)sizeof(*waitv_registry) ) == -1)
         fatal_error( "fsync: cannot size wait registry: %s\\n", strerror(errno) );
     waitv_registry = mmap( NULL, sizeof(*waitv_registry), PROT_READ | PROT_WRITE,
                            MAP_SHARED, waitv_shm_fd, 0 );
@@ -311,7 +311,7 @@ fsync_init_insert = """#ifdef __ANDROID__
         ERR("Failed to open FSYNC wait registry: %s\\n", strerror(errno));
         exit(1);
     }
-    if (fstat( waitv_shm_fd, &st ) == -1 || st.st_size < sizeof(*waitv_registry))
+    if (fstat( waitv_shm_fd, &st ) == -1 || st.st_size < (off_t)sizeof(*waitv_registry))
     {
         ERR("FSYNC wait registry has an invalid size.\\n");
         exit(1);
