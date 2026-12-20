@@ -118,11 +118,30 @@ jobs:
         working-directory: wine
         run: bash build-scripts/build-step-arm64ec.sh --build-sysvshm --configure
 
-      - name: Compile only FSYNC objects
+      - name: Compile wineserver FSYNC object
+        id: compile-server-fsync
+        continue-on-error: true
         working-directory: wine
         run: |
           set -euo pipefail
           source build-scripts/build-step-arm64ec.sh --compile-fsync-objects
           make -C server fsync.o
+
+      - name: Compile ntdll FSYNC object
+        id: compile-ntdll-fsync
+        continue-on-error: true
+        working-directory: wine
+        run: |
+          set -euo pipefail
+          source build-scripts/build-step-arm64ec.sh --compile-fsync-objects
           make -C dlls/ntdll unix/fsync.o
-          echo "Compiled server/fsync.o and dlls/ntdll/unix/fsync.o only."
+
+      - name: Summarize FSYNC object compilation
+        if: always()
+        env:
+          SERVER_OUTCOME: ${{ steps.compile-server-fsync.outcome }}
+          NTDLL_OUTCOME: ${{ steps.compile-ntdll-fsync.outcome }}
+        run: |
+          echo "wineserver fsync.o: $SERVER_OUTCOME"
+          echo "ntdll unix/fsync.o: $NTDLL_OUTCOME"
+          [[ "$SERVER_OUTCOME" == "success" && "$NTDLL_OUTCOME" == "success" ]]
