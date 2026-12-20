@@ -35,8 +35,8 @@ grep -Fq 'if (count == 1)' "$NTDLL"
 grep -Fq 'futexes[0].uaddr' "$NTDLL"
 
 # The FSYNC path must not depend on DRM syncobjs or the blocked waitv syscall.
-if grep -Eq 'drmsync_|DRMSYNC_IOCTL|fsync_drm_export_fd|fsync_import_drm_fd|fsync_apc_drm_handle' \
-    "$SERVER" "$NTDLL" "$SERVER_INPROC" "$SERVER_THREAD" "$NTDLL_SYNC" "$PRIVATE"; then
+if grep -R -nE 'drmsync_|DRMSYNC_IOCTL|fsync_drm_export_fd|fsync_import_drm_fd|fsync_destroy_drm_handle|fsync_apc_drm_handle' \
+    "$WINE/server" "$WINE/dlls/ntdll"; then
   echo "unexpected DRM syncobj dependency remains in Android FSYNC path" >&2
   exit 1
 fi
