@@ -10,6 +10,7 @@ on:
       - "scripts/prepare-android-arm64ec-build.sh"
       - "scripts/package-winlator-android-wcp.sh"
       - "tests/test-package-winlator-android-wcp.sh"
+      - "tests/test-prepare-android-arm64ec-build.sh"
   workflow_dispatch:
 
 permissions:
@@ -97,6 +98,9 @@ jobs:
 
       - name: Prepare Android-only build configuration
         run: bash scripts/prepare-android-arm64ec-build.sh
+
+      - name: Validate Android build-script transformations
+        run: bash tests/test-prepare-android-arm64ec-build.sh
 
       - name: Generate Wine build system
         working-directory: wine
