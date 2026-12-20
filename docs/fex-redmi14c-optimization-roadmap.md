@@ -272,3 +272,11 @@ flowchart TD
 - FEX guest thread syscalls at release commit: https://github.com/FEX-Emu/FEX/blob/76adaa0f69d5534cd4d6978983d3a165ae39242c/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls/Thread.cpp
 - Wine pinned ARM64EC signal path: https://github.com/The412Banner/proton-wine/blob/d234818bb65b8dd15b5225025cc4f38839543b07/dlls/ntdll/signal_arm64ec.c
 - Wine pinned ARM64EC loader: https://github.com/The412Banner/proton-wine/blob/d234818bb65b8dd15b5225025cc4f38839543b07/dlls/ntdll/loader.c
+
+
+### Уточнение по FEX-2612 futex_waitv и границе Proton
+
+- [x] Проверен точный FEX-2612 файл Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls/Passthrough.cpp: при host kernel >= 5.16 FEX регистрирует guest futex_waitv как прямой host syscall passthrough; kernel 6.6 Redmi проходит эту version gate. Код не проверяет Android seccomp allowlist и не добавляет userspace fallback для EPERM.
+- [x] Это относится к FEX Linux guest syscall emulation для x86/x86-64 Linux processes. Не переносить этот вывод автоматически на Windows ARM64EC application path Proton: Windows guest syscalls проходят через ARM64EC/Wine syscall bridge, а не через Linux guest RegisterThread/Passthrough dispatch.
+- [x] Аналогично, FEX SyscallExit()/clear_child_tid — Linux guest thread-exit ABI. Это не Wine NtTerminateThread callback и не механизм ожидания Wine FSYNC.
+- [ ] Если Winlator запускает Linux guest workload через FEX, отдельно проверить futex_waitv EPERM на Redmi; для текущей Proton FSYNC задачи ориентироваться на Wine native Android implementation и её обычные futex operations.
