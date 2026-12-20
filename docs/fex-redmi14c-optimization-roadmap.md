@@ -76,6 +76,13 @@
 
 ## 4. Этап 2 — Android Bionic, syscalls и seccomp
 
+Статус: **[ЧАСТИЧНО: обнаружен потенциальный FEX futex_waitv/seccomp конфликт; package 2611 и устройство ещё не проверены]**.
+
+- [x] В upstream FEX `main` guest `futex_waitv` регистрируется как прямой host syscall passthrough при kernel version >= 5.16; ARM64 passthrough выполняет `svc #0`. В этой регистрации нет проверки Android seccomp policy или userspace fallback.
+- [x] Для Redmi 14C известны kernel 6.6 и ранее подтверждённый seccomp deny для `futex_waitv`; значит, один лишь kernel-version check в FEX может выбрать passthrough, который на устройстве вернёт `EPERM`.
+- [ ] Проверить, сохраняется ли такое поведение в фактическом FEXCore package `2611` и есть ли реальные guest workloads, вызывающие `futex_waitv`.
+- [ ] Если подтверждено, рассматривать fallback как отдельную задачу FEX/Winlator runtime; не путать guest syscall с Wine FSYNC waitv emulation и не добавлять второй FEX в Proton.
+
 - [ ] Проверить реальные доступные syscalls из процесса Winlator, а не только наличие syscall в ядре.
 - [ ] Отдельно проверить futex/futex_waitv, mmap/mprotect, memfd_create, process_vm_readv/writev, ptrace, openat2, rseq и сигнальные syscall.
 - [ ] Учитывать seccomp: наличие syscall в Linux 6.6 не означает, что Android разрешает его приложению.
