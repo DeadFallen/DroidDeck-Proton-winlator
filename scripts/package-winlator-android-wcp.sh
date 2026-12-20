@@ -94,11 +94,15 @@ if find "$WORK/.wine" -type l -printf '%l\n' | grep -Eq 'lib/wine|compiled-files
   exit 1
 fi
 
-# Avoid xz -T0 here: GitHub runners expose the host CPU count, and xz can
-# spawn enough encoder workers to exhaust the packaging job's memory.
-echo "Creating prefixPack.txz with bounded XZ parallelism..."
-tar --format=gnu -I 'xz -T2 -6' -cf "$WORK/prefixPack.txz" -C "$WORK" .wine
+# Build an on-disk TAR first, then compress it in a separate process.
+# This avoids tar's internal compressor pipe, which caused "tar: stdout:
+# write error" on the large runtime payload in the hosted runner.
+echo "Creating uncompressed prefix archive..."
+tar --format=gnu -cf "$WORK/prefixPack.tar" -C "$WORK" .wine
+echo "Compressing prefix archive with one bounded XZ worker..."
+xz --threads=1 -6 -c "$WORK/prefixPack.tar" > "$WORK/prefixPack.txz"
 xz -t "$WORK/prefixPack.txz"
+rm -f "$WORK/prefixPack.tar"
 # Do not pipe tar into grep under pipefail: grep exits early and tar gets SIGPIPE.
 tar -tJf "$WORK/prefixPack.txz" > "$WORK/prefixPack.list"
 grep -Fxq './.wine/system.reg' "$WORK/prefixPack.list" || grep -Fxq '.wine/system.reg' "$WORK/prefixPack.list"
@@ -136,12 +140,17 @@ if prefix_info_path and prefix_info_path.is_file():
 (pathlib.Path(profile_path.parent) / "build-info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 PY
 
-echo "Creating final Winlator WCP with bounded XZ parallelism..."
-# Stream the large runtime tree directly into the archive instead of staging a second copy.
-tar --format=gnu -I 'xz -T2 -6' -cf "$OUTPUT" \
+echo "Creating uncompressed Winlator payload archive..."
+tar --format=gnu -cf "$WORK/wcp-payload.tar" \
   -C "$WORK" profile.json prefixPack.txz build-info.json \
   -C "$ANDROID_TREE" bin lib share
+echo "Compressing Winlator WCP with one bounded XZ worker..."
+xz --threads=1 -6 -c "$WORK/wcp-payload.tar" > "$OUTPUT"
 xz -t "$OUTPUT"
+rm -f "$WORK/wcp-payload.tar"
+echo "WCP compressed size:"
+du -h "$OUTPUT"
+df -h "$(dirname "$OUTPUT")"
 
 # Verify the complete archive index without unpacking the 700+ MB runtime
 # a second time. Full extraction here used to exhaust the GitHub runner disk.
