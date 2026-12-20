@@ -89,3 +89,34 @@ full proof of wait-all resource acquisition/rollback semantics, nor does host
 CI reproduce Android's app seccomp policy. Performance, end-to-end Wine object
 semantics, and runtime behavior on the Redmi 14C remain unverified. Do not mark
 FSYNC ready until the device test passes.
+
+## FEX 2612 integration boundary
+
+FEX is permitted to be investigated or changed when a reproducible FSYNC
+integration failure points to it. This is a conditional dependency, not a
+requirement to modify FEX pre-emptively.
+
+The current Wine Android FSYNC emulation does not call Linux
+`futex_waitv`. The generated Android helper uses ordinary
+`syscall(__NR_futex, ...)` operations with `FUTEX_WAIT_BITSET` and
+`FUTEX_WAKE`; the one-object path also uses the ordinary futex interface.
+These calls are made by Wine's native Android-side components. FEX 2612's
+guest Linux `futex_waitv` passthrough is a separate syscall-emulation path and
+is not, by itself, evidence that Wine FSYNC is blocked by FEX.
+
+Device integration sequence:
+1. Confirm the installed FEXCore version is actually 2612 and record available
+   runtime diagnostics; do not infer it from Winlator's source default.
+2. Run the Wine FSYNC tests in the normal Winlator ARM64EC/FEX 2612 setup with
+   `WINEESYNC=0`.
+3. If waits or wakes fail, collect the errno and syscall boundary evidence.
+   First distinguish Android seccomp/kernel rejection from a Wine waiter or
+   notifier defect.
+4. Only if evidence localizes the failure to FEX's ARM64EC execution,
+   thread/context, or syscall boundary, perform a narrowly scoped FEX 2612
+   source audit and propose the smallest independently testable change.
+5. Keep FEX packaging and version selection under Winlator. Do not vendor or
+   rebuild FEX as part of the Proton/Wine package.
+
+No FEX change is currently justified by the host CI results. Device runtime
+validation is still the next decisive test.
