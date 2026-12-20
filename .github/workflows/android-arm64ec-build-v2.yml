@@ -89,6 +89,9 @@ jobs:
       - name: Apply Android non-DRM FSYNC futex-waitv emulation
         run: bash scripts/port-android-fsync-futex-waitv-emulation.sh
 
+      - name: Apply Android selective FSYNC waiter registry
+        run: bash scripts/port-android-fsync-wait-registry.sh
+
       - name: Prepare Android-only build configuration
         run: bash scripts/prepare-android-arm64ec-build.sh
 
