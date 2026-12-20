@@ -57,6 +57,35 @@ check_hooks_server() {
   local count
   count="$(grep -c 'android_fsync_notify_waiters' "$SERVER" || true)"
   [[ "$count" -ge 3 ]] || { echo "server notifier definition/call count: $count" >&2; exit 1; }
+  python3 - "$SERVER" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+
+def function_body(signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing server function: " + signature)
+    brace = source.find("{", start)
+    if brace < 0:
+        raise SystemExit("missing function body: " + signature)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+hook = "android_fsync_notify_waiters( shm_idx, INT_MAX );"
+for signature in ("void fsync_set_event(", "void fsync_abandon_mutex("):
+    if hook not in function_body(signature):
+        raise SystemExit("missing object-keyed notifier in " + signature)
+print("PASS: event and abandoned-mutex functions notify by their shared FSYNC index")
+PY
   echo "PASS: wineserver event and abandoned-mutex notifier hooks"
 }
 
