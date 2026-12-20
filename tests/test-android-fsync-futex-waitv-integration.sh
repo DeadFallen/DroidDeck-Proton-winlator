@@ -77,6 +77,9 @@ harness = r"""
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
+#ifndef FUTEX_32
+#define FUTEX_32 2
+#endif
 #include "fsync_waitv.h"
 struct wine_futex_waitv { uint64_t val; uint64_t uaddr; uint32_t flags; uint32_t __reserved; };
 #define futex_waitv wine_futex_waitv
