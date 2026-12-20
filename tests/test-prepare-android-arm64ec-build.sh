@@ -78,7 +78,8 @@ grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine-preloader "$OUTPUT_DIR/bin/wine-p
 ! grep -Fq -- '--without-gstreamer' "$TMP/repo/wine/build-scripts/build-step0.sh"
 ! grep -Fq 'GSTREAMER_' "$TARGET"
 grep -Fq 'export RUNTIME_PATH="/data/data/com.winlator.cmod/files/imagefs/usr"' "$TARGET"
-grep -Fq 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\$ORIGIN/../.. -Wl,-z,max-page-size=16384"' "$TARGET"
+grep -Fq "export LDFLAGS=\"-L\$deps/lib -Wl,-rpath=\$RUNTIME_PATH/lib -Wl,-rpath,'\\$\\$ORIGIN/../..' -Wl,-z,max-page-size=16384\"" "$TARGET"
+grep -Fq 'export enable_wineopenxr=no' "$TARGET"
 # From lib/wine/aarch64-unix, two parent levels resolve to component/lib.
 mkdir -p "$TMP/component/lib/wine/aarch64-unix"
 resolved_lib="$(realpath -m "$TMP/component/lib/wine/aarch64-unix/../..")"
