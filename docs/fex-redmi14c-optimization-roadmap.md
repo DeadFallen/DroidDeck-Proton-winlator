@@ -1,196 +1,173 @@
-# FEX-Emu: roadmap оптимизации для Winlator / Redmi 14C
+# FEX + Proton: дорожная карта оптимизации для Winlator / Redmi 14C
 
-Дата фиксации: 2026-12-20  
-Рабочая ветка исследования: `android-fsync-wait-registry`  
-Базовый Proton: DroidDeck-Proton 11-19.2  
-Wine: `The412Banner/proton-wine`, `banner-proton/11.19`, pin `d234818bb65b8dd15b5225025cc4f38839543b07`  
-FEX: `FEX-2612.1`, commit `89de358992ff7d14a789010f320d067866d9697d`
+Дата актуализации: 2026-12-20  
+Рабочая ветка: `android-fsync-wait-registry`  
+Целевой runtime: Winlator на Redmi 14C (Android 16, 8 ГБ RAM, MediaTek MT6768/MT6769, Mali-G52).  
+Базовый Proton: DroidDeck-Proton 11-19.2; Wine source: `The412Banner/proton-wine`, branch `banner-proton/11.19`, ожидаемый commit `d234818bb65b8dd15b5225025cc4f38839543b07`.
 
-> Это план исследования и оптимизации, а не утверждение, что все пункты уже реализованы или проверены на телефоне. Изменения выполняются небольшими изолированными сериями. Промежуточные APK/WCP не устанавливать и не собирать без отдельного обоснования.
+> Главный принцип: оптимизируем Proton/Wine в среде Winlator. FEX уже предоставляет сам Winlator. Не дублируем его поставку, сборку или установку внутри Proton. Никаких промежуточных APK/WCP и установок без отдельного согласованного плана.
 
-## 1. Архитектурная фиксация
+## 1. Зафиксированная архитектура и границы ответственности
 
-В целевой связке используется **FEX-Emu**, а не Box64. Не заменять FEX на Box64 и не переносить Box64-специфичные патчи без отдельного доказательства необходимости.
+- **Winlator** — Android frontend и runtime; он самостоятельно получает, выбирает и предоставляет FEX.
+- **FEX-Emu** — внешняя runtime-зависимость Winlator: x86/x86-64 translation и используемый Winlator ARM64EC/WoW64 backend.
+- **Proton/Wine** — наша зона разработки: Windows API, процессы/потоки, WoW64/ARM64EC contract, syscalls, signals/exceptions, memory mappings, synchronization и границы вызовов FEX.
+- **DXVK/VKD3D-Proton** — Direct3D translation поверх Vulkan; их поведение анализируется отдельно от CPU translation.
+- **Android Bionic/seccomp/MediaTek graphics stack** — ограничения целевой среды.
+- **Mali-G52** — целевой GPU. Системный Mali driver остаётся контрольной конфигурацией; PanVK тестируется отдельно и не смешивается с baseline.
 
-Роли компонентов:
+### Что мы НЕ делаем по умолчанию
 
-- **FEX** — x86/x86-64 CPU-эмуляция/динамическая трансляция на ARM64; в этой архитектуре также предоставляет WoW64/ARM64EC backend.
-- **Proton/Wine** — Windows API, процессы, потоки, синхронизация Windows-объектов, WoW64/ARM64EC интеграция.
-- **DXVK/VKD3D-Proton** — D3D9/10/11/12 поверх Vulkan.
-- **Winlator / Android-слой** — контейнер, запуск, графическое окно, ввод, звук и Android-специфичные ограничения.
-- **Mali/Android Vulkan** — реальный графический backend устройства.
+1. Не вендорим FEX в Proton и не создаём второй механизм его установки.
+2. Не pin-им, не обновляем и не собираем FEX в этом Proton-репозитории.
+3. Не переносим автоматически patch stack FEX или Box64. FEX и Box64 не взаимозаменяемы.
+4. Не меняем FEX только ради гипотетического прироста FPS.
+5. Не правим FEX, пока измерениями не доказано, что ограничение находится внутри самого FEX, а не в Proton/Wine, Winlator, драйвере или игре.
 
-FEX и Box64 нельзя объявлять победителем по одному общему критерию. FEX имеет собственный IR/JIT, широкую поддержку x86 и x86-64, слой трансляции системных вызовов и интеграцию как backend WoW64/ARM64EC. Box64 ориентирован прежде всего на x86-64 Linux и активно использует host-библиотеки. Это разные архитектурные компромиссы, а не взаимозаменяемые переключатели. Для текущего проекта целевой стек — FEX.
+**Исключение:** если измерения покажут конкретный дефект FEX, можно отдельно исследовать патч/пересборку в репозитории и workflow, которыми управляет Winlator. Это отдельная задача с отдельным обоснованием; не часть обычной сборки Proton.
 
-## 2. Что уже находится в исходниках
+## 2. Этап 0 — инвентаризация FEX, который предоставляет Winlator
 
-В репозитории уже закреплён FEX-2612.1 и собственная серия адаптаций в `patches/fex`:
+Статус: **[В ОЧЕРЕДИ]**. Это фиксация внешней зависимости, а не подготовка собственной сборки FEX.
 
-- 56 обычных FEX-патчей;
-- отдельный патч для rpmalloc;
-- всего 57 patch-файлов с учётом rpmalloc.
+- [ ] Определить фактическую версию/commit FEX, которую Winlator устанавливает на целевом устройстве.
+- [ ] Определить фактический ABI и доступные runtime-компоненты: x86, x86-64, WoW64/ARM64EC, Vulkan thunk и loader integration.
+- [ ] Установить, где Winlator хранит runtime и как Proton получает путь/переменные окружения.
+- [ ] Зафиксировать версию Winlator, FEX runtime, ABI, хеши реально используемых бинарников и конфигурацию запуска, если эти сведения доступны без root.
+- [ ] Проверить, обновляется ли FEX независимо от Proton и как обнаруживается несовместимое обновление.
+- [ ] Если Winlator не раскрывает версию или хеш, явно записать «неизвестно», не подставлять версию из чужого репозитория.
 
-Наличие патча означает только то, что он входит в исходную серию. Оно **не означает**, что он уже проверен на Android 16 / Redmi 14C или что его нужно переписывать.
+Критерий готовности: имеется достоверная карточка внешнего FEX runtime, предоставляемого Winlator, и понятен контракт его подключения к Proton.
 
-### Уже покрытые направления
+## 3. Этап 1 — Proton/Wine ↔ FEX integration
 
-| Направление | Что уже есть | Что ещё требуется |
-|---|---|---|
-| Android/Linux syscall compatibility | openat2 fallback, libc path/identity/socket calls, procfs и seccomp adaptations | Проверить применимость и поведение именно в Android-процессе Winlator |
-| Signals и thread state | signal-return state, host stack recovery, syscall-exit recovery | Стресс-тесты сигналов, исключений, APC и завершения потоков |
-| Guest memory / address space | 32-bit allocator exhaustion, guest address limits, stack reserve, proc maps | Измерить фрагментацию, отказ mmap и расход памяти на устройстве |
-| ARM64EC / WoW64 JIT correctness | code invalidation, NoExec stale-fault handling, register/context fixes, JIT locking, self-write handling | Проверить гонки и долгие игровые сессии на реальной сборке |
-| Vulkan thunk | отдельный Vulkan thunk для 32-битных guest-приложений | Проверить 32-битный DXVK/Vulkan путь на Winlator и Mali |
-| Disk/code cache | хранение декодированных extents и связанные исправления | Проверить попадания в cache, размер, I/O и холодный/тёплый запуск |
-| Build/runtime integration | CMake/MinGW и Android/host compatibility patches | Проверить воспроизводимость целевой Android-сборки |
+Статус: **[В ОЧЕРЕДИ]**, после фиксации этапа 0.
 
-Особенно важна связка FEX-патчей 0051–0056: она синхронизирует JIT-контекст и уведомления об изменениях исполняемой памяти. Это не косметические исправления: некорректная инвалидация переведённого кода может вызывать редкие падения, зависания и повреждение исполнения.
+- [ ] Сопоставить Wine WoW64/ARM64EC entry points и callbacks с интерфейсом FEX, который реально использует Winlator.
+- [ ] Проверить передачу thread state, register/context state, stack и exception state между Wine и FEX.
+- [ ] Проверить создание/завершение потоков, suspend/resume, signal delivery и возврат из обработчиков.
+- [ ] Проверить executable memory: mmap/mprotect, code-page permissions, self-modifying code и invalidation JIT-кода на границе Wine/FEX.
+- [ ] Проверить guest address-space assumptions, 32-bit address limits, shared mappings и поведение при нехватке адресного пространства.
+- [ ] Проверить syscall boundary: какие вызовы исполняются через FEX, какие идут напрямую из Wine/Bionic, и как обрабатываются ENOSYS/EPERM/EACCES.
+- [ ] Искать glibc-only assumptions в нашем Wine/Proton port; не приписывать их автоматически FEX.
 
-## 3. Приоритетная дорожная карта
+Критерий готовности: документирован контракт интеграции, а тесты x86, x86-64 и ARM64EC/WoW64 проходят без потери контекста, SIGSYS/SIGBUS, зависаний и утечек.
 
-Статусы:
-- **[БАЗА]** — уже присутствует в текущем pinned source/patch stack, но это не равно проверке на телефоне.
-- **[В ОЧЕРЕДИ]** — запланировано, ещё не реализовано/не подтверждено.
-- **[БЛОКЕР]** — нельзя переходить дальше, пока не выполнено условие.
+## 4. Этап 2 — Android Bionic, syscalls и seccomp
 
-### Этап 0. Зафиксировать базовую конфигурацию
+- [ ] Проверить реальные доступные syscalls из процесса Winlator, а не только наличие syscall в ядре.
+- [ ] Отдельно проверить futex/futex_waitv, mmap/mprotect, memfd_create, process_vm_readv/writev, ptrace, openat2, rseq и сигнальные syscall.
+- [ ] Учитывать seccomp: наличие syscall в Linux 6.6 не означает, что Android разрешает его приложению.
+- [ ] Проверить Bionic ABI, errno, libc symbols и поведение потоков.
+- [ ] Для запрещённых вызовов проверить корректные fallback-пути; не обходить ограничения безопасности небезопасными способами.
 
-- [БАЗА] Зафиксировать FEX-2612.1 и SHA выше.
-- [БАЗА] Зафиксировать Proton 11-19.2 и Wine SHA выше.
-- [В ОЧЕРЕДИ] Снять перечень реально включённых FEX build options и compile definitions в Winlator-пакете.
-- [В ОЧЕРЕДИ] Установить, какие FEX-библиотеки и backend-модули реально попадают в WCP, а какие только собираются в CI.
-- [В ОЧЕРЕДИ] Сохранить хеши бинарников, конфигурацию FEX и набор переменных окружения как baseline.
-- [БЛОКЕР] Не обновлять FEX pin, пока не собран baseline и не определён diff новой версии.
+Критерий готовности: понятна таблица syscall support/errno/fallback именно для Winlator на Redmi 14C.
 
-### Этап 1. Совместимость FEX с Android 16 / Bionic
+## 5. Этап 3 — синхронизация Wine и FEX: FSYNC, затем ESYNC
 
-- [БАЗА] В patch stack уже есть обходы ряда Linux syscall и procfs различий.
-- [В ОЧЕРЕДИ] Проверить каждый syscall, используемый FEX, на Android 16: наличие, errno, ограничения seccomp и допустимость из Winlator-процесса.
-- [В ОЧЕРЕДИ] Отдельно проверить `futex`, `futex_waitv`, `mmap/mprotect`, `memfd_create`, `process_vm_readv/writev`, `ptrace`, `openat2`, `rseq` и сигнальные syscall.
-- [В ОЧЕРЕДИ] Не считать наличие syscall в ядре доказательством доступности: проверять seccomp и Android permissions.
-- [В ОЧЕРЕДИ] Проверить fallback-пути при ENOSYS, EPERM и EACCES; не превращать ошибки безопасности в небезопасные обходы.
-- [В ОЧЕРЕДИ] Убедиться, что FEX не зависит от glibc-only символов/поведения в Android runtime.
+Текущий приоритет проекта.
 
-Критерий готовности: запуск x86 и x86-64 тестовых программ, корректные ошибки для запрещённых syscall, отсутствие SIGSYS/SIGBUS и утечек дескрипторов в длительном тесте.
+### FSYNC
 
-### Этап 2. ARM64EC / WoW64 и корректность JIT
+- [x] Подтверждено, что на Redmi 14C нет доступного DRM timeline syncobj; DRM-based Android FSYNC reference port напрямую не подходит.
+- [x] Выявлено ограничение Android seccomp на futex_waitv для обычного приложения.
+- [x] Создан userspace waitv emulation prototype на shared futex.
+- [x] Добавлены standalone tests: cross-process shared mmap, wait-any changed index, timeout, notification race.
+- [x] Добавлен selective waiter registry, keyed by shared FSYNC object index, с fallback sequence.
+- [x] Исправлены устаревшие forward declarations в ntdll integration script.
+- [x] Targeted Android ARM64EC compile-only job успешно собрал `dlls/ntdll/unix/fsync.o` (GitHub Actions run 50660333045).
+- [x] FSYNC integration validation workflow прошёл все структурные проверки и standalone tests (run 50660333096).
+- [ ] Повторно собрать `server/fsync.o` на актуальном source state.
+- [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics.
+- [ ] Проверить registry slot reuse, stale wake, generation/owner validation, dead waiter cleanup и spurious wake retry.
+- [ ] Только после compile + semantic audit подготовить минимальный WCP для отдельного тест-плана. Не устанавливать его автоматически.
 
-- [БАЗА] В серии уже есть исправления ARM64EC exception state, NoExec retry, code invalidation и JIT locking.
-- [В ОЧЕРЕДИ] Составить таблицу соответствия FEX callbacks ↔ Wine ARM64EC/WoW64 hooks.
-- [В ОЧЕРЕДИ] Проверить self-modifying code и запись в страницы, из которых FEX уже транслировал код.
-- [В ОЧЕРЕДИ] Проверить взаимодействие `ThreadCreationMutex`, JIT context lock, code invalidation lock и suspend/resume потоков.
-- [В ОЧЕРЕДИ] Проверить гонки при параллельной компиляции кода, NtWriteVirtualMemory, ReadFile в исполняемую память и завершении потока.
-- [В ОЧЕРЕДИ] Отдельно проверить zero-length reads, частично доступные страницы и misaligned ARM64EC calls.
-- [В ОЧЕРЕДИ] Символизировать каждый crash по отдельному debug artifact; не использовать огромные полные логи сборки.
+Важно: CI compile и standalone tests не доказывают работу FSYNC в Android runtime и не доказывают прирост скорости.
 
-Критерий готовности: повторяемые тесты JIT/code invalidation проходят без повреждения кода, зависаний и случайных падений на многопоточной нагрузке.
+### ESYNC (после FSYNC)
 
-### Этап 3. Vulkan thunk и 32-битные приложения
+- [ ] Отдельно разобрать прежний SIGBUS в `memfd:droiddeck-esync` на поле slot flags.
+- [ ] Проверить shared-memory slot lifecycle, fd/eventfd lifecycle, initialization/teardown и межпроцессные гонки.
+- [ ] Проверить wakeups, stale descriptors, container restart и длительные сессии.
+- [ ] Не включать FSYNC и ESYNC одновременно в одном диагностическом эксперименте.
+- [ ] Не заявлять, что FSYNC быстрее ESYNC без A/B теста на устройстве.
 
-- [БАЗА] Патч 0030 добавляет Vulkan thunk для 32-битных guest-приложений, включая преобразование handles, адресов и структур ABI.
-- [В ОЧЕРЕДИ] Проверить, что 32-битный Vulkan thunk действительно включён в целевой сборке.
-- [В ОЧЕРЕДИ] Проверить доступность Vulkan loader/driver из FEX guest и корректность thunk library mapping.
-- [В ОЧЕРЕДИ] Проверить DXVK 32-bit отдельно от 64-bit DXVK; не считать успешный запуск 64-bit игры подтверждением 32-bit пути.
-- [В ОЧЕРЕДИ] Проверить map/unmap, flush/invalidate, dispatchable handles, descriptor repacking и скрытие неподдерживаемых device extensions.
-- [В ОЧЕРЕДИ] Сравнить system Mali driver и PanVK отдельно, не смешивая результаты.
+## 6. Этап 4 — Vulkan thunk и графическая граница
 
-Критерий готовности: 32-битное Vulkan-приложение получает корректный физический/логический device, создаёт swapchain и отрисовывает кадры без повреждения памяти и артефактов thunk.
+- [ ] Проверить наличие и включение 32-bit Vulkan thunk в runtime Winlator/FEX, который реально используется.
+- [ ] Проверить Vulkan loader/driver mapping, handle conversion, ABI structs и extension filtering.
+- [ ] Разделить 32-bit и 64-bit DXVK tests.
+- [ ] Разделить системный Mali driver и PanVK результаты.
+- [ ] Не считать успешный Vulkan startup доказательством корректного рендеринга; проверять артефакты, swapchain, memory и стабильность.
 
-### Этап 4. Производительность JIT и code cache
+Критерий готовности: 32/64-bit Vulkan тесты корректны, а результаты привязаны к конкретному драйверу и runtime.
 
-- [В ОЧЕРЕДИ] Сначала измерить долю CPU времени в FEX JIT, Wine, DXVK/VKD3D и драйвере. Не оптимизировать компонент наугад.
-- [В ОЧЕРЕДИ] Проверить размер и поведение code cache: cold start, warm start, повторный запуск, invalidation и рост файла.
-- [В ОЧЕРЕДИ] Проверить, какие FEX IR optimizations и host codegen paths доступны на CPU Redmi 14C.
-- [В ОЧЕРЕДИ] Проверить корректность CPU feature exposure: guest не должен видеть инструкции, которые backend не реализует корректно.
-- [В ОЧЕРЕДИ] Проверить стоимость syscall translation, thunk calls и переходов guest↔host.
-- [В ОЧЕРЕДИ] Проверить настройки оптимизации только A/B тестом: один параметр за раз, одинаковая сцена и одинаковая длительность.
-- [В ОЧЕРЕДИ] Не включать experimental code cache или агрессивные memory-model shortcuts без проверки корректности и стабильности.
+## 7. Этап 5 — измерение производительности и памяти
 
-Критерий готовности: воспроизводимое улучшение CPU-bound теста без регрессии в совместимости, памяти и стабильности.
+Сначала профилирование, затем оптимизация.
 
-### Этап 5. Память и адресное пространство
+- [ ] Разделить CPU time между FEX/JIT, Wine, DXVK/VKD3D и драйвером.
+- [ ] Измерить cold/warm launch, code cache, syscall boundary overhead и guest↔host transitions.
+- [ ] Проверить CPU feature exposure и реальные HWCAP/доступные host instructions.
+- [ ] Измерить RSS/PSS, allocator fragmentation, 32-bit address-space pressure, shader cache и code cache отдельно.
+- [ ] Проверить термальный троттлинг и устойчивую производительность после прогрева.
+- [ ] Любую настройку проверять A/B: один параметр, одинаковая сцена, разрешение, драйвер, длительность и температура.
+- [ ] Для игровых измерений делать минимум три повтора; фиксировать average FPS, 1% low/frame time, PSS/RSS, температуру и артефакты.
 
-- [БАЗА] В FEX patch stack есть исправления 32-bit allocator, guest address limits и code cache.
-- [В ОЧЕРЕДИ] Измерить RSS/PSS процесса и пиковое потребление памяти на 8 ГБ устройстве.
-- [В ОЧЕРЕДИ] Проверить allocator fragmentation, 32-bit MAP_32BIT pressure и поведение при нехватке непрерывного адресного диапазона.
-- [В ОЧЕРЕДИ] Проверить кэширование декодированного кода и повторное использование страниц.
-- [В ОЧЕРЕДИ] Сопоставить FEX memory usage с Wine image cache и DXVK shader cache, не складывая разные категории в одну цифру.
-- [В ОЧЕРЕДИ] Проверить OOM/LMK сценарии и корректное освобождение ресурсов после закрытия контейнера.
+Критерий готовности: bottleneck подтверждён измерениями и локализован в конкретном компоненте.
 
-Критерий готовности: измеряемое снижение пикового PSS или отсутствие OOM при неизменной корректности.
+## 8. Этап 6 — оптимизация FEX только при доказанной необходимости
 
-### Этап 6. Синхронизация FEX ↔ Wine
+Статус: **[УСЛОВНЫЙ ЭТАП, НЕ НАЧИНАТЬ БЕЗ ПРОФИЛЯ]**.
 
-- [БАЗА] Текущая работа FSYNC ведётся на стороне Wine/wineserver/ntdll; FEX не заменяет семантику Windows synchronization objects.
-- [В ОЧЕРЕДИ] Проверить, как FEX переводит Linux futex syscall и какие ограничения Android seccomp применяются к процессу.
-- [В ОЧЕРЕДИ] Проверить взаимодействие FEX-потоков с Wine server, сигналами, suspend/resume и alertable waits.
-- [В ОЧЕРЕДИ] После завершения FSYNC отдельно провести ESYNC аудит, не включать оба механизма в один диагностический эксперимент.
-- [В ОЧЕРЕДИ] Не приписывать FEX прирост от FSYNC/ESYNC и наоборот: синхронизацию измерять отдельными сценариями.
+Если profiling докажет, что bottleneck находится внутри FEX:
+- [ ] Сформулировать минимальный воспроизводимый тест и конкретный участок FEX.
+- [ ] Проверить, можно ли устранить проблему в Proton/Wine integration или настройках Winlator без изменения FEX.
+- [ ] Если нельзя, открыть отдельную задачу в репозитории Winlator/FEX runtime, а не встраивать FEX в Proton.
+- [ ] Сравнить baseline и патч на Redmi 14C, проверить корректность x86/x86-64/ARM64EC и регрессии.
+- [ ] Отказаться от изменения, если выигрыш не воспроизводится или ухудшается совместимость/стабильность.
 
-Критерий готовности: wait-any/wait-all, alertable waits, APC, timeout, abandoned mutex и cross-process waits работают корректно; производительность измерена отдельно.
+## 9. Этап 7 — стабилизация
 
-### Этап 7. Redmi 14C: устройство и графический стек
+- [ ] Smoke tests x86, x86-64, ARM64EC/WoW64, syscalls, signals, memory, Vulkan 32/64-bit и synchronization.
+- [ ] Длительные игровые сессии и повторные старты контейнера.
+- [ ] Проверка fd/shared memory/code cache leaks и зависших потоков.
+- [ ] Сравнение baseline vs optimized при одинаковой конфигурации.
+- [ ] Только после проверок — единая целевая сборка и согласованный device test.
 
-- [БАЗА] Цель: Redmi 14C, Android 16, 8 ГБ RAM, MediaTek MT6768/MT6769, Mali-G52.
-- [БАЗА] Нет root и доступного DRM render node; не планировать root, unlock или замену системного драйвера.
-- [В ОЧЕРЕДИ] Снять доступные CPU feature flags/HWCAP из пользовательского процесса и подтвердить реальную частоту/профиль CPU под нагрузкой.
-- [В ОЧЕРЕДИ] Проверить affinity и миграцию потоков только через доступные Android API; не предполагать big.LITTLE topology без измерений.
-- [В ОЧЕРЕДИ] Разделить CPU-bound и GPU-bound сцены, чтобы не приписывать FEX ограничения Mali.
-- [В ОЧЕРЕДИ] Проверить термальный троттлинг и устойчивую производительность после прогрева.
-- [В ОЧЕРЕДИ] Сравнить системный Mali и PanVK в одинаковой сцене, но не использовать PanVK как контроль при диагностике FEX/JIT.
-
-Критерий готовности: понятны ограничения CPU, GPU, памяти и термального режима; каждый вывод подтверждён повторяемыми измерениями.
-
-### Этап 8. Стабилизация и релизная проверка
-
-- [В ОЧЕРЕДИ] Полный набор smoke tests x86, x86-64, ARM64EC/WoW64, Vulkan 32/64-bit, signals, memory и synchronization.
-- [В ОЧЕРЕДИ] Длительная игровая сессия и повторные старты контейнера.
-- [В ОЧЕРЕДИ] Проверка отсутствия утечек fd, shared memory, code cache и зависших потоков.
-- [В ОЧЕРЕДИ] Сравнение baseline vs optimized на одинаковых настройках.
-- [БЛОКЕР] Не собирать и не устанавливать промежуточный WCP ради проверки одного патча. Сначала использовать unit tests, compile-only jobs и диагностические тесты; сборка пакета — только после достаточного набора проверок.
-- [БЛОКЕР] Не считать CI на x86_64 runner доказательством работоспособности на Android ARM64.
-
-## 4. Как проводить измерения
+## 10. Измерительная дисциплина и ограничения
 
 Для каждого изменения фиксировать:
+1. commit Proton/Wine и версию Winlator;
+2. фактический FEX runtime version/ABI, если доступно;
+3. системный графический драйвер или PanVK и версии DXVK/VKD3D;
+4. тест/игру, разрешение, настройки и длительность;
+5. FPS/frame-time, CPU time, PSS/RSS, температуру и артефакты;
+6. число повторов и разброс.
 
-1. commit FEX, Wine и Proton;
-2. patch set и build options;
-3. системный графический драйвер и версию DXVK/VKD3D;
-4. одну и ту же игру/тест, разрешение и настройки;
-5. одинаковую длительность и участок сцены;
-6. средний FPS, 1% low, frame-time, CPU time, PSS/RSS, температуру и наличие артефактов;
-7. число повторов и разброс результатов.
+Ограничения проекта:
+- устройство: Redmi 14C, Android 16, 8 ГБ RAM, MediaTek MT6768/MT6769, Mali-G52;
+- без root и без разблокировки bootloader;
+- не заменять системный драйвер;
+- не устанавливать промежуточные APK/WCP;
+- не получать полные логи сборки Wine; целевые диагностические логи держать меньше 87 000 строк на действие;
+- GitHub CI используется для структурных тестов и compile-only, но не заменяет тест на телефоне.
 
-Минимум три повтора для игровых измерений. Сначала baseline, затем одно изменение. Не сравнивать результаты, полученные на разных драйверах, Proton builds или температурных режимах.
-
-Если Winlator не предоставляет достоверный FPS/frame-time, использовать одинаковый встроенный benchmark или запись/логи одного и того же участка; не выдавать субъективное ощущение плавности за точное измерение.
-
-## 5. Схема выполнения
+## 11. Поток выполнения
 
 ```mermaid
 flowchart TD
-    A["Зафиксировать FEX/Wine baseline"] --> B["Android Bionic и syscall audit"]
-    B --> C["ARM64EC / WoW64 JIT correctness"]
-    C --> D["32-bit Vulkan thunk"]
-    D --> E["JIT и code-cache profiling"]
-    E --> F["Память и адресное пространство"]
-    F --> G["Wine FSYNC, затем отдельный ESYNC audit"]
-    G --> H["Redmi 14C: CPU/GPU/thermal validation"]
-    H --> I["Длительные тесты и сравнение"]
-    I --> J["Только затем релизный WCP"]
+    A["Инвентаризация FEX runtime от Winlator"] --> B["Proton/Wine ↔ FEX contract"]
+    B --> C["Bionic, syscalls, seccomp"]
+    C --> D["FSYNC correctness, затем ESYNC audit"]
+    D --> E["Vulkan thunk и Mali"]
+    E --> F["Profiling CPU / memory / thermal"]
+    F --> G{"Bottleneck доказан внутри FEX?"}
+    G -- "Нет" --> H["Оптимизировать Proton / Winlator integration"]
+    G -- "Да" --> I["Отдельная FEX задача в Winlator runtime"]
+    H --> J["Стабилизация и device validation"]
+    I --> J
+    J --> K["Одна целевая сборка"]
 ```
 
-Этапы 1–3 в первую очередь про корректность. Этапы 4–7 — измеряемая оптимизация. Нельзя переходить к агрессивным performance tweaks, пока не закрыты ошибки JIT, syscall и memory correctness.
-
-## 6. Источники и границы выводов
-
-- FEX upstream: https://github.com/FEX-Emu/FEX
-- FEX project overview: https://fex-emu.com/
-- FEX ARM64EC development notes: https://wiki.fex-emu.com/index.php/Development:ARM64EC
-- Box64 upstream (для архитектурного сравнения, не как целевая замена): https://github.com/ptitSeb/box64
-- Текущий локальный patch stack: `patches/fex/`
-- Текущая конфигурация pin: `banner-proton/PINS`
-- Android ARM64EC port audit: `docs/android-arm64ec-port-audit.md`
-
-Официальные описания FEX подтверждают поддержку x86/x86-64, IR-based dynamic recompiler, syscall translation и использование в качестве WoW64/ARM64EC backend. Они не доказывают, что конкретная версия FEX быстрее Box64 на Redmi 14C. Это может установить только A/B тест на одном устройстве и одинаковом программном стеке.
+**Текущее активное направление:** довести FSYNC до compile + semantic correctness. FEX остаётся внешним runtime Winlator; его пересборка не является текущей задачей.
