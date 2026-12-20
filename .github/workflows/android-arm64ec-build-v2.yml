@@ -102,7 +102,7 @@ jobs:
           bash tests/test-preserve-android-debug-symbols.sh
           bash tests/test-android-fsync-futex-waitv.sh
           bash tests/test-android-fsync-wait-registry.sh
-          bash tests/test-android-fsync-futex-waitv-integration.sh "$PWD/wine"
+          bash tests/test-android-fsync-futex-waitv-integration.sh all "$PWD/wine"
 
       - name: Generate Wine build system
         working-directory: wine
