@@ -170,8 +170,9 @@ new_support = """int fsync_check_support(void)
 
     if (!env || !atoi( env )) return 0;
     errno = 0;
-    ret = syscall( __NR_futex, &probe, FUTEX_WAKE, 0, NULL, NULL, 0 );
-    return ret != -1 || (errno != ENOSYS && errno != EPERM && errno != EACCES);
+    /* A mismatched expected value must produce EAGAIN, not seccomp denial. */
+    ret = syscall( __NR_futex, &probe, FUTEX_WAIT_BITSET, 1, NULL, NULL, FUTEX_BITSET_MATCH_ANY );
+    return ret == -1 && errno == EAGAIN;
 #elif defined(__linux__)
     syscall( __NR_futex_waitv, 0, 0, 0, 0, 0 );
     return getenv( "WINEFSYNC" ) && atoi(getenv( "WINEFSYNC" )) && errno != ENOSYS && errno != EPERM;
