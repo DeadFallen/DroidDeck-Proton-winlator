@@ -117,3 +117,17 @@ The packaging checks now require the helper library, its `winex11.so` dependency
 - [ ] WCP is imported and tested on the Redmi 14C.
 
 Until the unchecked items are complete, no artifact from the reference fork is a valid DroidDeck-Proton 11-19.2 Winlator deliverable.
+
+## Build-first priority (2026-12-20)
+
+**Current priority: finish compiling Proton 11.19.2 for Android Bionic ARM64EC and produce a valid Winlator WCP. Do not spend the next iteration expanding the patch-port audit.**
+
+Order of work:
+1. Fix blockers in the Android ARM64EC build and get the complete Wine runtime to compile and install.
+2. Validate the resulting runtime and package it as a Winlator WCP. No APK builds or intermediate phone installs.
+3. Once a usable WCP exists, return to the remaining Android reference patches and port the ones that are actually needed, one by one, against the pinned Wine 11.19 source.
+4. Re-run compatibility and packaging checks after each batch of patch changes.
+
+The remaining reference patches are **deferred, not forgotten or automatically rejected**. Their existing PORT / PARTIAL PORT / SKIP decisions remain a review guide, not a reason to interrupt the current compile-first task. Do not blindly apply Wine 11.0 patches to Wine 11.19. Preserve Winlator's X11/DisplayX architecture and avoid importing Android direct-present/Eclipse-only bridges without a demonstrated requirement.
+
+The manually ported generic OpenGL fixes remain part of the current source adaptation. The raw reference patch's `MANUAL_PORT_REQUIRED` audit label is not itself a build blocker; the meaningful checks are the actual port anchors and successful compilation.
