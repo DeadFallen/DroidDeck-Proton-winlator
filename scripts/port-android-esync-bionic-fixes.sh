@@ -110,10 +110,15 @@ old_map = '''    if (chunk >= shm_chunks)
 new_map = old_map + '''    {
         struct stat st;
         off_t required = (off_t)(chunk + 1) * ESYNC_CHUNK_SIZE;
-        if (fstat( shm_fd, &st ) == -1 || st.st_size < required)
+        if (fstat( shm_fd, &st ) == -1)
         {
-            fprintf( stderr, "droiddeck-esync: invalid memfd size for chunk %u (required %lld, actual %lld): %s\\n",
-                     chunk, (long long)required, (long long)(st.st_size), strerror( errno ) );
+            perror( "droiddeck-esync: fstat after extending memfd" );
+            return NULL;
+        }
+        if (st.st_size < required)
+        {
+            fprintf( stderr, "droiddeck-esync: invalid memfd size for chunk %u (required %lld, actual %lld)\\n",
+                     chunk, (long long)required, (long long)st.st_size );
             return NULL;
         }
     }
@@ -131,10 +136,22 @@ old_client_init = '''void esync_init( int fd )
 new_client_init = '''void esync_init( int fd )
 {
     struct stat st;
-    if (fd < 0 || fstat( fd, &st ) == -1 || st.st_size < ESYNC_CHUNK_SIZE)
+    if (fd < 0)
     {
-        ERR( "droiddeck-esync: received invalid shared-memory fd %d (size %lld): %s\\n",
-             fd, (long long)(fd >= 0 ? st.st_size : 0), strerror( errno ) );
+        ERR( "droiddeck-esync: received invalid shared-memory fd %d\\n", fd );
+        shm_fd = -1;
+        return;
+    }
+    if (fstat( fd, &st ) == -1)
+    {
+        ERR( "droiddeck-esync: fstat on received shared-memory fd %d failed: %s\\n", fd, strerror( errno ) );
+        shm_fd = -1;
+        return;
+    }
+    if (st.st_size < ESYNC_CHUNK_SIZE)
+    {
+        ERR( "droiddeck-esync: received undersized shared-memory fd %d (size %lld)\\n",
+             fd, (long long)st.st_size );
         shm_fd = -1;
         return;
     }
@@ -153,10 +170,15 @@ new_client_map = '''    struct stat st;
     off_t required = (off_t)(chunk + 1) * ESYNC_CHUNK_SIZE;
 
     if (!idx || chunk >= ESYNC_CHUNKS || shm_fd < 0) return NULL;
-    if (fstat( shm_fd, &st ) == -1 || st.st_size < required)
+    if (fstat( shm_fd, &st ) == -1)
     {
-        ERR( "droiddeck-esync: shared memfd truncated before slot %u (required %lld, actual %lld): %s\\n",
-             idx, (long long)required, (long long)(shm_fd >= 0 ? st.st_size : 0), strerror( errno ) );
+        ERR( "droiddeck-esync: fstat failed before slot %u: %s\\n", idx, strerror( errno ) );
+        return NULL;
+    }
+    if (st.st_size < required)
+    {
+        ERR( "droiddeck-esync: shared memfd truncated before slot %u (required %lld, actual %lld)\\n",
+             idx, (long long)required, (long long)st.st_size );
         return NULL;
     }
     if (!(base = __atomic_load_n( &chunks[chunk], __ATOMIC_ACQUIRE )))
