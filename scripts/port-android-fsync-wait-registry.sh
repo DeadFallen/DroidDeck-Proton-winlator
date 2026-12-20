@@ -133,7 +133,7 @@ text = replace_function(
 }""",
     "server selective FSYNC notifier",
 )
-text = text.replace("android_fsync_notify_waiters();", "android_fsync_notify_waiters( shm_idx );")
+text = text.replace("android_fsync_notify_waiters();", "android_fsync_notify_waiters( shm_idx, INT_MAX );")
 server.write_text(text, encoding="utf-8")
 
 # Ntdll maps the same registry and carries each object's shared-memory index
