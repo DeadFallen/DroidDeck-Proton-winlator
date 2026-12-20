@@ -233,3 +233,42 @@ flowchart TD
 ```
 
 **Текущее активное направление:** довести FSYNC до compile + semantic correctness. FEX остаётся внешним runtime Winlator; его пересборка не является текущей задачей.
+
+## 12. Аудит точного релиза FEX 2612 ↔ pinned Wine 11.19 (2026-12-20)
+
+Проверка привязана к точному tag FEX-2612, а не к текущей основной ветке:
+- FEX tag: FEX-2612
+- annotated tag object: de8cb3e14de75c286e19c08d38417b0801b3de2c
+- commit, на который указывает tag: 76adaa0f69d5534cd4d6978983d3a165ae39242c
+- pinned Wine: d234818bb65b8dd15b5225025cc4f38839543b07
+- release comparison FEX-2611..FEX-2612: 154 commits.
+
+**Важно о точности источников:** для первичного просмотра был открыт более поздний FEX commit 6fa382e582db374b49bcc3b348fbb125d098c602 от 2026-12-20. Он не является commit tag FEX-2612. Все выводы ниже повторно сверены по точному release commit 76adaa0...; дальнейший аудит должен продолжаться на нём, а не на FEX main.
+
+### Результаты source audit
+
+- [x] **Linux clear_child_tid / set_tid_address:** в FEX-2612 set_tid_address сохраняет guest pointer в ThreadInfo.clear_child_tid. Общая функция SyscallExit() при завершении guest thread атомарно записывает 0 и вызывает обычный FUTEX_WAKE, затем выполняет TLS/thread cleanup. Это реализация Linux guest syscall ABI, а не реализация Windows NtTerminateThread и не замена Wine FSYNC. Обычный FUTEX_WAKE не требует futex_waitv; конфликт с известным Redmi seccomp deny для futex_waitv из этого кода не следует.
+- [x] **ARM64EC thread handle lifecycle:** FEX-2612 добавляет owning ScopedHandle в FrontendThreadData; ThreadInit() сохраняет дублированный handle текущего Windows thread с правами query/suspend/get-context. ProcessTerm() вызывает SuspendAllThreads(), использующий эти handles для suspend и context synchronization. При ThreadTerm() FEX удаляет FrontendThreadData, что освобождает owned handle. Это согласуется с Wine 11.19 callback contract: NtTerminateProcess вызывает pProcessTerm для завершения текущего процесса, а NtTerminateThread вызывает pThreadTerm. Source-level контракт подтверждён; реальный suspend/resume и завершение потоков на Redmi ещё не тестировались.
+- [x] **Известное ограничение FEX 2612 при внешнем terminate:** комментарий в FEX ProcessTerm() прямо отмечает, что завершение текущего процесса другим процессом может привести к SIGQUIT без предварительного FEX suspend. Wine callback в pinned source вызывается для self-process path (handle == NULL). Не считать это исправленным; отдельный runtime test внешнего terminate не входит в текущий smoke test.
+- [x] **Synchronous exceptions:** FEX-2612 назначает frontend SynchronousExceptionHandler в CPU state frame. Handler собирает ARM64EC context и exception record через ReconstructExceptionRecordFromSynchronousFault(), затем вызывает guest exception path. Wine 11.19 KiUserExceptionDispatcher вызывает prepare_exception_arm64ec(), создаёт x64/XSTATE context, вызывает FEX callback ResetToConsistentState и продолжает обычную обработку исключения. Имена callback и направление передачи контекста согласуются на уровне исходников.
+- [ ] **Exception runtime:** проверить на Redmi реальные illegal instruction, access violation, breakpoint/single-step и возврат из обработчика; source-level совпадение не доказывает корректность сохранения всех регистров и stack state.
+- [x] **Удалённый CONTEXT_ARM64_FEX_YMMSTATE:** release notes FEX-2612 и diff подтверждают удаление установки этого FEX-only flag из ARM64EC context. В pinned Wine 11.19 include/winnt.h нет такого define, а dlls/ntdll/signal_arm64ec.c не обращается к нему. Следовательно, удаление не оставляет в этой версии Wine dangling symbol/bit dependency.
+- [ ] **AVX/YMM context preservation остаётся отдельной проверкой:** Wine 11.19 использует стандартный CONTEXT_AMD64_XSTATE / XSTATE_MASK_AVX, а FEX ARM64EC context packer восстанавливает XMM register bank. Входной путь Wine умеет передать AVX extended state в FEX, но текущая source inspection не доказывает сохранение верхних 128 бит YMM через каждый exception/GetContext/SetContext round trip. Не делать вывод «AVX сломан» или «полностью поддержан» без dedicated test; проверить AVX/AVX2 context round-trip в runtime.
+- [x] **Wine thread context API:** pinned Wine ARM64EC wrappers переводят NtGetContextThread, NtSetContextThread, NtContinue и NtRaiseException между AMD64 и ARM64 context и передают native context в server syscall. FEX 2612 thread handles дают ему нужный объект для suspend/context операции; ABI-level вызовы присутствуют в обеих сторонах.
+
+### Следующие действия после source audit
+
+1. [ ] Продолжить статическую проверку точного FEX tag и pinned Wine по context conversion/XSTATE, без переключения на FEX main.
+2. [ ] Закрыть отдельный review suspend/resume + process/thread termination callbacks.
+3. [ ] Добавить/подготовить минимальные тесты AVX/YMM context round-trip и synchronous exception paths, не собирая APK/WCP.
+4. [ ] Сверить реальные runtime package files FEX 2612 на устройстве только через доступные Winlator diagnostics; не подменять release tag hash хешем пользовательского пакета.
+5. [ ] После статического аудита подготовить device-test plan. Сборку/установку пакета не начинать без отдельного согласованного шага.
+
+Источники:
+- FEX-2612 release tag: https://github.com/FEX-Emu/FEX/releases/tag/FEX-2612
+- Exact FEX release commit: https://github.com/FEX-Emu/FEX/commit/76adaa0f69d5534cd4d6978983d3a165ae39242c
+- FEX-2611 → FEX-2612 diff: https://github.com/FEX-Emu/FEX/compare/FEX-2611...FEX-2612
+- FEX ARM64EC Module.cpp at release commit: https://github.com/FEX-Emu/FEX/blob/76adaa0f69d5534cd4d6978983d3a165ae39242c/Source/Windows/ARM64EC/Module.cpp
+- FEX guest thread syscalls at release commit: https://github.com/FEX-Emu/FEX/blob/76adaa0f69d5534cd4d6978983d3a165ae39242c/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls/Thread.cpp
+- Wine pinned ARM64EC signal path: https://github.com/The412Banner/proton-wine/blob/d234818bb65b8dd15b5225025cc4f38839543b07/dlls/ntdll/signal_arm64ec.c
+- Wine pinned ARM64EC loader: https://github.com/The412Banner/proton-wine/blob/d234818bb65b8dd15b5225025cc4f38839543b07/dlls/ntdll/loader.c
