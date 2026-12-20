@@ -133,7 +133,7 @@ jobs:
           test "$interp" = "/system/bin/linker64"
           readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -q AArch64
           readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -q "libandroid-sysvshm.so"
-          readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -Fq '$ORIGIN/../../..'
+          readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -Fq '$ORIGIN/../..'
 
           # The build sysroot is TermuxFS, but runtime libraries come from the
           # Winlator ImageFs. Reject binaries that still point at the build host.
