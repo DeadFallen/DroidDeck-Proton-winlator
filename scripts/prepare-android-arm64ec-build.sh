@@ -83,7 +83,8 @@ new_install_block = '''    mkdir -p "$OUTPUT_DIR/bin" "$OUTPUT_DIR/lib" "$OUTPUT
     cp -r "$STAGED_PREFIX"/bin/msi* "$OUTPUT_DIR/bin/"
     cp -r "$STAGED_PREFIX"/bin/notepad "$OUTPUT_DIR/bin/"
     cp -r "$STAGED_PREFIX"/lib/wine "$OUTPUT_DIR/lib/"
-    cp -r "$STAGED_PREFIX"/share/wine "$OUTPUT_DIR/share/"'''
+    cp -r "$STAGED_PREFIX"/share/wine "$OUTPUT_DIR/share/"
+    rm -rf "$install_stage_dir"'''
 if old_install_block not in s:
     if new_install_block not in s:
         raise SystemExit("unrecognized Android install/copy block; refusing unsafe install")
