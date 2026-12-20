@@ -430,4 +430,9 @@ print("- FSYNC notifications are published by server and ntdll wake paths")
 print("- DRM syncobj FD handoff removed; shared FSYNC indices remain")
 PY
 
+REPORT="$ROOT/android-patch-application.txt"
+if [[ -f "$REPORT" ]] && ! grep -Fq "Android FSYNC: upstream shared-futex emulation" "$REPORT"; then
+  printf '%s\n' "PORT_NOTE              Android FSYNC: upstream shared-futex emulation; no DRM syncobj or futex_waitv syscall required." >> "$REPORT"
+fi
+
 echo "Android FSYNC non-DRM integration applied."
