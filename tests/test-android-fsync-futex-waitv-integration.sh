@@ -115,6 +115,7 @@ check_compile_helper() {
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 start = source.find("#ifdef __ANDROID__\nstatic int android_futex_wait_multiple_sequence")
@@ -131,7 +132,10 @@ harness = r"""
 #include <errno.h>
 #include <limits.h>
 #include <linux/futex.h>
+#include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -146,26 +150,56 @@ struct timespec64 { long long tv_sec; long long tv_nsec; };
 static struct wine_fsync_waitv_registry registry_storage;
 static struct wine_fsync_waitv_registry *waitv_registry = &registry_storage;
 static uint32_t sequence_word;
+static uint32_t object_word;
+static uint32_t apc_word;
 static void *get_shm(unsigned int index) { (void)index; return &sequence_word; }
 """ + helper + r"""
+static int wait_result = -99;
+static int wait_error;
+static void *waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&apc_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { 7, WINE_FSYNC_WAITV_NO_KEY };
+    (void)unused;
+    wait_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+    wait_error = errno;
+    return NULL;
+}
 int main(void)
 {
-    uint32_t object_word = 0;
-    uint32_t key = 7;
-    struct futex_waitv waiter = { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 };
-    android_fsync_notify_waiters(key, INT_MAX);
-    return android_futex_wait_multiple(&waiter, 1, &key, NULL, CLOCK_MONOTONIC);
+    pthread_t thread;
+    unsigned int attempt;
+    wine_fsync_waitv_registry_init(waitv_registry);
+    if (pthread_create(&thread, NULL, waiter, NULL)) return 2;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 3;
+    __atomic_store_n(&apc_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(7, INT_MAX);
+    if (pthread_join(thread, NULL)) return 4;
+    if (wait_result != 1 || wait_error == ETIMEDOUT) return 5;
+    if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) return 6;
+    puts("PASS: APC/no-key fallback wakes through shared sequence futex");
+    return 0;
 }
 """
-subprocess.run(
-    ["cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
-     "-I", sys.argv[2], "-fsyntax-only", "-"],
-    input=harness, text=True, check=True
-)
+with tempfile.TemporaryDirectory() as directory:
+    binary = pathlib.Path(directory) / "fsync-fallback-test"
+    subprocess.run(
+        ["cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+         "-pthread", "-I", sys.argv[2], "-o", str(binary), "-"],
+        input=harness, text=True, check=True
+    )
+    subprocess.run([str(binary)], check=True)
 PY
-  echo "PASS: extracted Wine Android futex helper compiles"
+  echo "PASS: extracted Wine Android futex helper compiles and APC fallback executes"
 }
-
 case "$CHECK" in
   layout) check_layout ;;
   registry) check_registry ;;
