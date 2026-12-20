@@ -47,7 +47,7 @@ if [[ "${WCP_SKIP_ELF_CHECK:-0}" != "1" ]]; then
     echo "winex11.so is not linked to the bundled Android SysVSHM library" >&2
     exit 1
   }
-  readelf -d "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" | grep -Fq '\$ORIGIN/../../..' || {
+  readelf -d "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" | grep -Fq '$ORIGIN/../../..' || {
     echo "winex11.so lacks the relative RUNPATH to the component lib directory" >&2
     readelf -d "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" | grep -E "RPATH|RUNPATH" >&2 || true
     exit 1
