@@ -86,8 +86,8 @@ jobs:
       - name: Apply Winlator ARM64EC compatibility fixes
         run: bash scripts/port-android-arm64ec-winlator-fixes.sh
 
-      - name: Add Android FSYNC capability diagnostics
-        run: bash scripts/port-android-fsync-probe-diagnostics.sh
+      - name: Apply Android non-DRM FSYNC futex-waitv emulation
+        run: bash scripts/port-android-fsync-futex-waitv-emulation.sh
 
       - name: Prepare Android-only build configuration
         run: bash scripts/prepare-android-arm64ec-build.sh
@@ -97,7 +97,8 @@ jobs:
           bash tests/test-prepare-android-arm64ec-build.sh
           bash tests/test-validate-android-runtime-tree.sh
           bash tests/test-preserve-android-debug-symbols.sh
-          bash tests/test-android-fsync-probe.sh
+          bash tests/test-android-fsync-futex-waitv.sh
+          bash tests/test-android-fsync-futex-waitv-integration.sh "$PWD/wine"
 
       - name: Generate Wine build system
         working-directory: wine
