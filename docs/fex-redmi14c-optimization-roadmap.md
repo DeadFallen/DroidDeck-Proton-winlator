@@ -31,7 +31,7 @@
 Статус: **[ЧАСТИЧНО: исходники Winlator изучены, устройство ещё не проверено]**. Это фиксация внешней зависимости, а не подготовка собственной сборки FEX.
 
 **Подтверждено по исходникам Winlator-Ludashi, branch `5.0`:**
-- [x] Default emulator для контейнера — `FEXCore`; default package identifier/version — `2611` (`DefaultVersion.FEXCORE`), bundled asset — `app/src/main/assets/fexcore/fexcore-2611.tzst`.
+- [x] Default emulator для контейнера — `FEXCore`; default package identifier/version — `2611` (`DefaultVersion.FEXCORE`), bundled asset — `app/src/main/assets/fexcore/fexcore-2611.tzst`. В Git tree branch `5.0` asset имеет blob SHA-1 `b4abe0dc80746157ed8d4f989023ee2192483a84`, размер 1,326,084 bytes (это fingerprint файла в исходном репозитории, не runtime binary hash).
 - [x] ARM64EC launch path выбирает `HODLL=libwow64fex.dll` для FEXCore; альтернативный путь выбирает `wowbox64.dll`.
 - [x] Android reference patch в `dlls/wow64/syscall.c` читает `HODLL` из environment и использует его как имя CPU DLL до registry/default selection; это подтверждённая точка подключения Winlator → Wine WoW64 → FEXCore.
 - [x] Не смешивать два интерфейса: `HODLL` выбирает WoW64 CPU DLL (например, `libwow64fex.dll`), тогда как ARM64EC loader отдельно загружает `libarm64ecfex.dll` из `system32`; это разные Wine/FEX entry paths.
