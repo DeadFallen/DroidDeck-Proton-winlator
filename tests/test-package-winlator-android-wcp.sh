@@ -10,7 +10,6 @@ PREFIX="$TMP/default_pfx_arm64"
 mkdir -p \
   "$ANDROID/bin" \
   "$ANDROID/lib/wine/aarch64-unix" \
-  "$ANDROID/lib/wine/arm64ec-windows" \
   "$ANDROID/lib/wine/aarch64-windows" \
   "$ANDROID/lib/wine/i386-windows" \
   "$ANDROID/share/wine" \
