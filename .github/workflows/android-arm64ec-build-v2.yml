@@ -192,8 +192,9 @@ jobs:
           mkdir -p "$PREFIX_ROOT"
           wget -q "https://raw.githubusercontent.com/GameNative/bionic-prefix-files/$PREFIX_COMMIT/prefixPack-arm64ec-11.txz" -O "$PREFIX_ARCHIVE"
           xz -t "$PREFIX_ARCHIVE"
-          tar -tJf "$PREFIX_ARCHIVE" | grep -Fxq '.wine/system.reg'
-          tar -tJf "$PREFIX_ARCHIVE" | grep -Fxq '.wine/user.reg'
+          tar -tJf "$PREFIX_ARCHIVE" > "$RUNNER_TEMP/prefix-archive.list"
+          grep -Fxq '.wine/system.reg' "$RUNNER_TEMP/prefix-archive.list"
+          grep -Fxq '.wine/user.reg' "$RUNNER_TEMP/prefix-archive.list"
           tar -xJf "$PREFIX_ARCHIVE" -C "$PREFIX_ROOT"
           test -f "$PREFIX_ROOT/.wine/system.reg"
           test -f "$PREFIX_ROOT/.wine/user.reg"
