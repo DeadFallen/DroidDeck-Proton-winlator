@@ -76,9 +76,6 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/.wine"
 
-cp -a "$ANDROID_TREE/bin" "$WORK/"
-cp -a "$ANDROID_TREE/lib" "$WORK/"
-cp -a "$ANDROID_TREE/share" "$WORK/"
 cp -a "$PREFIX_SOURCE/." "$WORK/.wine/"
 
 # Remove only prefix links back to build-tree Wine DLLs. Winlator installs
@@ -140,7 +137,10 @@ if prefix_info_path and prefix_info_path.is_file():
 PY
 
 echo "Creating final Winlator WCP with bounded XZ parallelism..."
-tar --format=gnu -I 'xz -T2 -6' -cf "$OUTPUT" -C "$WORK" profile.json bin lib share prefixPack.txz build-info.json
+# Stream the large runtime tree directly into the archive instead of staging a second copy.
+tar --format=gnu -I 'xz -T2 -6' -cf "$OUTPUT" \
+  -C "$WORK" profile.json prefixPack.txz build-info.json \
+  -C "$ANDROID_TREE" bin lib share
 xz -t "$OUTPUT"
 
 VERIFY="$WORK/verify"
