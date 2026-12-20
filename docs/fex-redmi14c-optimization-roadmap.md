@@ -116,6 +116,7 @@
 - [x] Последняя compile-only проверка после усиления function-specific server hook tests также успешно собрала `server/fsync.o` и `dlls/ntdll/unix/fsync.o` (run 50668277259, commit a7bbe11).
 - [x] Повторный integration workflow на коммите с slot-reuse regression tests прошёл все source transformations, shared-memory/wake wiring checks, no-DRM checks, extracted helper compile и standalone tests (run 50667741333, commit 76578b8).
 - [x] Усилена server hook validation: CI теперь проверяет, что `fsync_set_event()` и `fsync_abandon_mutex()` каждый вызывают notifier с собственным `shm_idx`; проверка прошла (run 50668277275, commit a7bbe11).
+- [x] Добавлена защита mixed FSYNC/server waits с fallback на wineserver; integration workflow успешно применил patch и проверил путь fallback (run 50669309785, commit 711bedab).
 - [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics. Отдельно добавлен runtime harness для APC/no-key sequence fallback; он прошёл (run 50666583293).
 - [ ] Проверить registry slot reuse, stale wake, generation/owner validation, dead waiter cleanup и spurious wake retry.
 - [x] Разделены два случая ложного пробуждения: raw futex wake без изменения поколения просто возвращает waiter к ожиданию; stale registry notification меняет поколение, но при неизменном объекте waiter перевооружает слот и повторно проверяет состояние. Регрессионный тест повторных stale notifications прошёл (run 50667629208, commit 7c8f3ad).
@@ -123,7 +124,7 @@
 - [x] Standalone registry tests покрывают absolute monotonic timeout и передачу `EINTR`; оба сценария прошли в run 50667741384.
 - [x] Проверен upstream wait-all flow: он последовательно вызывает `do_single_wait`; Android patch передаёт `obj->shm_idx` для mutex и event, а wiring checks проверяют оба callsite. Это структурная проверка, не runtime proof.
 - [x] Проверен server-side abandoned-mutex notifier hook: `fsync_abandon_mutex()` уведомляет waiter registry по соответствующему `shm_idx`; полноценный abandoned-mutex runtime test ещё нужен.
-- [ ] Mixed FSYNC/server-object waits остаются upstream FIXME (`Can't wait on fsync and server objects at the same time`); не считать этот сценарий поддержанным.
+- [x] Закрыт upstream mixed FSYNC/server-object FIXME: Android port освобождает полученные FSYNC references и возвращает `STATUS_NOT_IMPLEMENTED`, после чего `sync.c` переводит весь исходный handle set в `server_wait`. Это корректный server-side fallback, а не selective-FSYNC fast path; wiring проверен в integration CI run 50669309785. Runtime на устройстве ещё не проверен.
 - [ ] Остался low-priority robustness вопрос: процесс, завершившийся внутри sequence fallback, может оставить `fallback_waiters` завышенным до перезапуска wineserver; это лишние global-sequence wakeups, а не подтверждённая потеря корректности.
 - [ ] Только после compile + semantic audit подготовить минимальный WCP для отдельного тест-плана. Не устанавливать его автоматически.
 
