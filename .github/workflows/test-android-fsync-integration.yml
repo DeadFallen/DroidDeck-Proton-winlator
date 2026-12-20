@@ -9,6 +9,8 @@ on:
       - "scripts/apply-android-reference-patches.sh"
       - "scripts/port-android-arm64ec-winlator-fixes.sh"
       - "scripts/port-android-fsync-futex-waitv-emulation.sh"
+      - "tests/android-fsync-futex-waitv-prototype.c"
+      - "tests/test-android-fsync-futex-waitv.c"
       - "tests/test-android-fsync-futex-waitv-integration.sh"
       - "tests/test-android-fsync-futex-waitv.sh"
   workflow_dispatch:
