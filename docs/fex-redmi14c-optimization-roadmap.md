@@ -283,3 +283,24 @@ flowchart TD
 - [ ] Если Winlator запускает Linux guest workload через FEX, отдельно проверить futex_waitv EPERM на Redmi; для текущей Proton FSYNC задачи ориентироваться на Wine native Android implementation и её обычные futex operations.
 
 - FEX PR explaining the YMM flag removal and Wine context contract: https://github.com/FEX-Emu/FEX/pull/6123
+
+
+### Дополнительный source audit: suspend / terminate lifecycle (FEX-2612 + pinned Wine 11.19)
+
+Дата проверки: 2026-12-20. Проверены FEX commit `76adaa0f69d5534cd4d6978983d3a165ae39242c` и Wine commit `d234818bb65b8dd15b5225025cc4f38839543b07`.
+
+- [x] Wine 11.19 вызывает ARM64EC `pThreadTerm(handle, exit_code)` до `syscall_NtTerminateThread()`; callback запускается под `enter_syscall_callback()`. FEX реализует соответствующий экспорт `ThreadTerm`.
+- [x] FEX `ThreadTerm` валидирует `THREAD_TERMINATE`, дублирует handle с `QUERY_INFORMATION | SUSPEND_RESUME | GET_CONTEXT`, получает TID/TEB, при удалённом потоке пытается приостановить его и получить CONTROL context, затем удаляет запись из `Threads`, освобождает frontend data, GDT/LDT, CallRetStack, FEXCore thread state и emulator stack. Дублированный handle RAII-закрывается через `ScopedHandle`.
+- [!] **Непроверенные результаты suspend:** FEX 2612 не проверяет возвращаемые статусы `NtSuspendThread` и `NtGetContextThread` в `ThreadTerm` перед освобождением FEX thread state. Это не доказывает race/UAF: нужно выяснить, какие состояния/ошибки реально достижимы с валидным дублированным handle и при гонке завершения потока. Не менять код без отдельного воспроизводимого теста.
+- [!] **SuspendAllThreads:** цикл для self-process termination вызывает `RtlWow64SuspendThread`, затем при ненулевом suspend count вызывает `NtGetContextThread`; статусы этих вызовов не анализируются. При нулевом count цикл повторяется с паузой 50 ms. Требуется отдельный тест на поток, который одновременно завершает работу, и на отказ suspend/context; пока это robustness risk, не подтверждённая неисправность.
+- [x] Wine 11.19 оборачивает `NtTerminateProcess` так, что FEX `ProcessTerm(handle, FALSE, ...)` вызывается только при `handle == NULL`; затем вызывается настоящий syscall, после него вызывается callback с `After=TRUE`. FEX callback при `After == FALSE` запускает `SuspendAllThreads()`.
+- [x] **Cross-process termination gap подтверждён самим FEX 2612:** комментарий в `ProcessTerm()` прямо говорит, что внешний процесс может завершить текущий процесс и Wine разошлёт SIGQUIT без предварительного FEX suspend; FEX отмечает, что для корректного перехвата нужны дополнительные Wine patches. Это известное ограничение upstream, не регрессия нашего патча.
+- [ ] Проверить, какие реальные Wine callers передают `NULL` против pseudo-handle `NtCurrentProcess()` в `NtTerminateProcess`; не предполагать, что все варианты self-termination проходят через callback.
+- [ ] Подготовить минимальные тесты: self terminate, terminate thread by self/remote handle, concurrent thread exit vs terminate, failed suspend/context query, cross-process terminate. Нужны runtime traces; Linux CI не моделирует Windows ARM64EC handle semantics полностью.
+
+**Вывод:** ABI callbacks и порядок вызовов согласованы на уровне исходников, но terminate/suspend lifecycle пока не готов к отметке «проверено». Самый явный upstream gap — cross-process process termination; отдельный потенциальный robustness risk — игнорирование статусов suspend/context в FEX ThreadTerm/SuspendAllThreads. Не добавлять workaround в Proton до теста: изменение порядка termination может повредить уже работающую очистку FEX state.
+
+Источники:
+- FEX 2612 Module.cpp: https://github.com/FEX-Emu/FEX/blob/76adaa0f69d5534cd4d6978983d3a165ae39242c/Source/Windows/ARM64EC/Module.cpp
+- FEX 2612 Handle.h: https://github.com/FEX-Emu/FEX/blob/76adaa0f69d5534cd4d6978983d3a165ae39242c/Source/Windows/Common/Handle.h
+- Wine 11.19 signal_arm64ec.c: https://github.com/The412Banner/proton-wine/blob/d234818bb65b8dd15b5225025cc4f38839543b07/dlls/ntdll/signal_arm64ec.c
