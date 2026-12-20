@@ -143,9 +143,34 @@ tar --format=gnu -I 'xz -T2 -6' -cf "$OUTPUT" \
   -C "$ANDROID_TREE" bin lib share
 xz -t "$OUTPUT"
 
+# Verify the complete archive index without unpacking the 700+ MB runtime
+# a second time. Full extraction here used to exhaust the GitHub runner disk.
+MANIFEST="$WORK/wcp.list"
+tar -tJf "$OUTPUT" > "$MANIFEST"
+for required in \
+  profile.json \
+  prefixPack.txz \
+  build-info.json \
+  bin/wine \
+  bin/wineserver \
+  lib/libandroid-sysvshm.so \
+  lib/wine/aarch64-unix/ntdll.so \
+  lib/wine/aarch64-unix/winex11.so \
+  lib/wine/aarch64-unix/winedmo.so \
+  lib/wine/aarch64-windows/ntdll.dll \
+  lib/wine/aarch64-windows/winedmo.dll \
+  lib/wine/i386-windows/ntdll.dll \
+  share/wine/wine.inf; do
+  grep -Fxq "$required" "$MANIFEST" || {
+    echo "Required file missing from final WCP: $required" >&2
+    exit 1
+  }
+done
+
 VERIFY="$WORK/verify"
 mkdir -p "$VERIFY"
-tar -xJf "$OUTPUT" -C "$VERIFY"
+# Extract only small metadata, the prefix archive, and the loader symlink.
+tar -xJf "$OUTPUT" -C "$VERIFY" profile.json prefixPack.txz build-info.json bin/wine
 python3 - "$VERIFY/profile.json" <<'PY'
 import json, sys
 p=json.load(open(sys.argv[1], encoding="utf-8"))
@@ -159,17 +184,12 @@ print("Winlator profile verified:", p["type"], p["versionName"])
 PY
 
 test -L "$VERIFY/bin/wine"
-test -e "$VERIFY/bin/wine"
-test -x "$VERIFY/bin/wineserver"
-test -f "$VERIFY/lib/wine/aarch64-unix/ntdll.so"
-test -f "$VERIFY/lib/libandroid-sysvshm.so"
-test -f "$VERIFY/lib/wine/aarch64-unix/winex11.so"
-test -f "$VERIFY/lib/wine/aarch64-unix/winedmo.so"
-test -f "$VERIFY/lib/wine/aarch64-windows/ntdll.dll"
-test -f "$VERIFY/lib/wine/aarch64-windows/winedmo.dll"
-test -f "$VERIFY/lib/wine/i386-windows/ntdll.dll"
-test -f "$VERIFY/share/wine/wine.inf"
+test "$(readlink "$VERIFY/bin/wine")" = "../lib/wine/aarch64-unix/wine"
 test -f "$VERIFY/prefixPack.txz"
+xz -t "$VERIFY/prefixPack.txz"
+tar -tJf "$VERIFY/prefixPack.txz" > "$WORK/verified-prefix.list"
+grep -Fxq './.wine/system.reg' "$WORK/verified-prefix.list" || grep -Fxq '.wine/system.reg' "$WORK/verified-prefix.list"
+grep -Fxq './.wine/user.reg' "$WORK/verified-prefix.list" || grep -Fxq '.wine/user.reg' "$WORK/verified-prefix.list"
 sha256sum "$OUTPUT" | tee "$OUTPUT.sha256"
 du -h "$OUTPUT"
 echo "Created Winlator Android ARM64EC WCP: $OUTPUT"
