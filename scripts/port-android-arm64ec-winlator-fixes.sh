@@ -661,7 +661,21 @@ missing = [name for name, present in required.items() if not present]
 if missing:
     raise SystemExit("Required Android ARM64 protections are absent: " + ", ".join(missing))
 
-if 'case IMAGE_FILE_MACHINE_AMD64:\n#ifdef __aarch64__' not in text:
+# The raw Android reference patch cannot apply cleanly to Wine 11.19 because
+# its source context changed. The three generic EGL/OpenGL fixes above are
+# deliberately ported with version-specific anchors; the native direct-present
+# bridge hunk is intentionally excluded from Winlator's X11/DisplayX path.
+report = root.parent / "android-patch-application.txt"
+if report.is_file():
+    lines = report.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        fields = line.split(None, 1)
+        if len(fields) == 2 and fields[1] == "dlls_win32u_opengl.c.patch" and fields[0] == "MANUAL_PORT_REQUIRED":
+            lines[index] = f"{'MANUALLY_PORTED':22} {fields[1]}"
+    lines.append("PORT_NOTE              dlls_win32u_opengl.c.patch: EGL_OPENGL_API rebinding, WINE_EGL_LIBRARY override and GL_TEXTURE_BINDING_2D fix ported; Android direct-present bridge intentionally skipped.")
+    report.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+
+if 'case IMAGE_FILE_MACHINE_AMD64:\\n#ifdef __aarch64__' not in text:
     raise SystemExit("Winlator ARM64EC PE directory adaptation did not persist")
 if text.count("#ifdef M_PERTURB") < 2:
     raise SystemExit("Android M_PERTURB guards did not persist")
