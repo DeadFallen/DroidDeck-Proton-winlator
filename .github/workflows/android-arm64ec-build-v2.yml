@@ -184,11 +184,11 @@ jobs:
       - name: Release build-only disk space
         run: |
           set -euo pipefail
-          echo "Runtime tree and provenance are preserved in android-runtime/."
+          echo "Runtime tree remains in $HOME/compiled-files-aarch64; build provenance is preserved in the workspace."
           echo "Removing compiler sources, sysroots and toolchains before prefix/WCP compression."
           rm -rf wine android-reference "$HOME/termuxfs" "$HOME/Android/Sdk/ndk" "$HOME/toolchains"
           df -h
-          du -sh android-runtime
+          du -sh "$HOME/compiled-files-aarch64"
 
       - name: Fetch and validate pinned Android Bionic ARM64EC Wine 11 prefix
         run: |
