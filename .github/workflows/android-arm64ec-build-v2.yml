@@ -8,9 +8,11 @@ on:
       - "scripts/apply-android-reference-patches.sh"
       - "scripts/port-android-arm64ec-winlator-fixes.sh"
       - "scripts/prepare-android-arm64ec-build.sh"
+      - "scripts/validate-android-runtime-tree.sh"
       - "scripts/package-winlator-android-wcp.sh"
       - "tests/test-package-winlator-android-wcp.sh"
       - "tests/test-prepare-android-arm64ec-build.sh"
+      - "tests/test-validate-android-runtime-tree.sh"
   workflow_dispatch:
 
 permissions:
@@ -100,7 +102,9 @@ jobs:
         run: bash scripts/prepare-android-arm64ec-build.sh
 
       - name: Validate Android build-script transformations
-        run: bash tests/test-prepare-android-arm64ec-build.sh
+        run: |
+          bash tests/test-prepare-android-arm64ec-build.sh
+          bash tests/test-validate-android-runtime-tree.sh
 
       - name: Generate Wine build system
         working-directory: wine
@@ -119,67 +123,7 @@ jobs:
         run: bash build-scripts/build-step-arm64ec.sh --build --install
 
       - name: Validate Android-only runtime tree
-        run: |
-          set -euo pipefail
-          OUT="$HOME/compiled-files-aarch64"
-          test -x "$OUT/bin/wine"
-          test -x "$OUT/bin/wineserver"
-          test -f "$OUT/lib/wine/aarch64-unix/ntdll.so"
-          test -f "$OUT/lib/libandroid-sysvshm.so"
-          test -f "$OUT/lib/wine/aarch64-unix/winex11.so"
-          test -f "$OUT/lib/wine/aarch64-windows/ntdll.dll"
-          test -f "$OUT/lib/wine/i386-windows/ntdll.dll"
-          test -f "$OUT/share/wine/wine.inf"
-          test -L "$OUT/bin/wine"
-          test "$(readlink "$OUT/bin/wine")" = "../lib/wine/aarch64-unix/wine"
-
-          interp="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \\(.*\\)]/\\1/p')"
-          test "$interp" = "/system/bin/linker64"
-          readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -q AArch64
-          readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -q "libandroid-sysvshm.so"
-          readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -Fq '$ORIGIN/../..'
-
-          RUNTIME_LIBDIR="/data/data/com.winlator.cmod/files/imagefs/usr/lib"
-          for elf in "$OUT/lib/wine/aarch64-unix/wine" "$OUT/bin/wineserver"; do
-            readelf -d "$elf" | grep -Fq "$RUNTIME_LIBDIR" || {
-              echo "Missing Winlator runtime RUNPATH in $elf" >&2
-              readelf -d "$elf" | grep -E 'RPATH|RUNPATH' >&2 || true
-              exit 1
-            }
-          done
-
-          if find "$OUT/lib/wine" -maxdepth 1 -type d \
-              \\( -name 'x86_64-unix' -o -name 'i386-unix' \\) | grep -q .; then
-            echo "Desktop Linux Unix runtime leaked into Android output" >&2
-            exit 1
-          fi
-
-          while IFS= read -r -d '' elf; do
-            if file -b "$elf" | grep -q ELF; then
-              if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
-                echo "Non-Bionic/Termux dependency found: $elf" >&2
-                exit 1
-              fi
-            fi
-          done < <(find "$OUT/bin" "$OUT/lib/wine" -type f -print0)
-
-          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
-            echo "Linux/glibc dependency found in Android Wine loader" >&2
-            exit 1
-          fi
-
-          # Keep the single build output tree; the WCP packager reads it directly.
-          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
-          du -sh "$OUT"
-          {
-            echo "Target: Android aarch64-linux-android35 (Bionic)"
-            echo "Windows PE architectures: ARM64EC, AArch64, i386"
-            echo "Wine source: $(git -C wine rev-parse HEAD)"
-            echo "Proton source: $(git rev-parse HEAD)"
-            echo "Android reference: $(git -C android-reference rev-parse HEAD)"
-            echo "Runtime payload: Android only; no desktop Linux Unix runtime"
-            echo "Package target: Winlator Proton WCP (XZ tar) with pinned Android Bionic ARM64EC Wine 11 prefix"
-          } > android-runtime-build-info.txt
+        run: bash scripts/validate-android-runtime-tree.sh "$HOME/compiled-files-aarch64"
 
       - name: Release build-only disk space
         run: |
