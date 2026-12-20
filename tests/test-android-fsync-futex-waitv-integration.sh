@@ -27,6 +27,7 @@ grep -Fq 'FUTEX_WAIT_BITSET' "$SERVER"
 grep -Fq 'reply->sync_shm_idx' "$NTDLL"
 grep -Fq 'reply->sync_shm_idx' "$SERVER_INPROC"
 grep -Fq 'reply->sync_shm_idx' "$SERVER_THREAD"
+grep -Fq "Android FSYNC: upstream shared-futex emulation" "$WINE/../android-patch-application.txt"
 
 # Single-object waits must use their own futex word, not the global broadcast.
 grep -Fq 'if (count == 1)' "$NTDLL"
