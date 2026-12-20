@@ -166,23 +166,23 @@ elif new_client_init not in c:
 old_client_map = '''    if (!idx || chunk >= ESYNC_CHUNKS) return NULL;
     if (!(base = __atomic_load_n( &chunks[chunk], __ATOMIC_ACQUIRE )))
 '''
-new_client_map = '''    struct stat st;
-    off_t required = (off_t)(chunk + 1) * ESYNC_CHUNK_SIZE;
-
-    if (!idx || chunk >= ESYNC_CHUNKS || shm_fd < 0) return NULL;
-    if (fstat( shm_fd, &st ) == -1)
-    {
-        ERR( "droiddeck-esync: fstat failed before slot %u: %s\\n", idx, strerror( errno ) );
-        return NULL;
-    }
-    if (st.st_size < required)
-    {
-        ERR( "droiddeck-esync: shared memfd truncated before slot %u (required %lld, actual %lld)\\n",
-             idx, (long long)required, (long long)st.st_size );
-        return NULL;
-    }
+new_client_map = '''    if (!idx || chunk >= ESYNC_CHUNKS || shm_fd < 0) return NULL;
     if (!(base = __atomic_load_n( &chunks[chunk], __ATOMIC_ACQUIRE )))
-'''
+    {
+        struct stat st;
+        off_t required = (off_t)(chunk + 1) * ESYNC_CHUNK_SIZE;
+        if (fstat( shm_fd, &st ) == -1)
+        {
+            ERR( "droiddeck-esync: fstat failed before slot %u: %s\\n", idx, strerror( errno ) );
+            return NULL;
+        }
+        if (st.st_size < required)
+        {
+            ERR( "droiddeck-esync: shared memfd truncated before slot %u (required %lld, actual %lld)\\n",
+                 idx, (long long)required, (long long)st.st_size );
+            return NULL;
+        }
+
 if old_client_map in c:
     c = c.replace(old_client_map, new_client_map, 1)
 elif new_client_map not in c:
