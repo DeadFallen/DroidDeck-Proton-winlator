@@ -6,7 +6,9 @@ on:
       - android-fsync-wait-registry
     paths:
       - ".github/workflows/test-android-fsync-wait-registry.yml"
+      - "android-fsync-waitv.h"
       - "tests/android-fsync-wait-registry-prototype.c"
+      - "tests/test-android-fsync-wait-registry-header.c"
       - "tests/test-android-fsync-wait-registry.sh"
       - "tests/android-fsync-futex-waitv-prototype.c"
       - "tests/test-android-fsync-futex-waitv.c"
