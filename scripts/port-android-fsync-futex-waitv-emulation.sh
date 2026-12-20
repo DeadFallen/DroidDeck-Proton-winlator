@@ -272,7 +272,9 @@ if waitv_guard not in text:
 text = text.replace(
     waitv_guard,
     """#ifdef __ANDROID__
-# define FUTEX_32 2
+# ifndef FUTEX_32
+#  define FUTEX_32 2
+# endif
 struct wine_futex_waitv {
     uint64_t   val;
     uint64_t   uaddr;
@@ -353,6 +355,15 @@ static int android_futex_wait_multiple( const struct futex_waitv *futexes, int c
             errno = EINVAL;
             return -1;
         }
+
+    /* Preserve the ordinary low-overhead path for a single futex. */
+    if (count == 1)
+    {
+        int operation = FUTEX_WAIT_BITSET;
+        if (end && clock_id == CLOCK_REALTIME) operation |= FUTEX_CLOCK_REALTIME;
+        return syscall( __NR_futex, (uint32_t *)(uintptr_t)futexes[0].uaddr, operation,
+                        (uint32_t)futexes[0].val, end, NULL, FUTEX_BITSET_MATCH_ANY );
+    }
 
     for (;;)
     {
