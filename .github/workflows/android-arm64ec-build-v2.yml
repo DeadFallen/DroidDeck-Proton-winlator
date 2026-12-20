@@ -215,6 +215,17 @@ jobs:
             echo "prefix_wine_generation=Wine 11.x baseline"
           } > "$RUNNER_TEMP/prefix-build-info.txt"
 
+      - name: Upload Android runtime tree for WCP packaging stage
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64ec-runtime-internal
+          path: |
+            android-runtime/
+            android-runtime-build-info.txt
+            android-patch-application.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Package Winlator Proton WCP
         run: |
           set -euo pipefail
@@ -234,17 +245,6 @@ jobs:
             proton-11-19.2-arm64ec.wcp.sha256
           if-no-files-found: error
           retention-days: 30
-
-      - name: Upload Android runtime tree for WCP packaging stage
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-arm64ec-runtime-internal
-          path: |
-            android-runtime/
-            android-runtime-build-info.txt
-            android-patch-application.txt
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Preserve diagnostics on failure
         if: failure()
