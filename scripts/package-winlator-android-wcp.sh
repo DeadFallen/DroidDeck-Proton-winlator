@@ -15,6 +15,8 @@ PREFIX_BUILD_INFO="${5:-}"
 for path in \
   "$ANDROID_TREE/bin/wine" \
   "$ANDROID_TREE/bin/wineserver" \
+  "$ANDROID_TREE/lib/libandroid-sysvshm.so" \
+  "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" \
   "$ANDROID_TREE/lib/wine/aarch64-unix/ntdll.so" \
   "$ANDROID_TREE/lib/wine/aarch64-unix/winedmo.so" \
   "$ANDROID_TREE/lib/wine/aarch64-windows/ntdll.dll" \
@@ -41,6 +43,15 @@ if [[ "${WCP_SKIP_ELF_CHECK:-0}" != "1" ]]; then
     exit 1
   }
   readelf -h "$ANDROID_TREE/bin/wine" | grep -q "AArch64"
+  readelf -d "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" | grep -q "libandroid-sysvshm.so" || {
+    echo "winex11.so is not linked to the bundled Android SysVSHM library" >&2
+    exit 1
+  }
+  readelf -d "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" | grep -Fq '\$ORIGIN/../../..' || {
+    echo "winex11.so lacks the relative RUNPATH to the component lib directory" >&2
+    readelf -d "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" | grep -E "RPATH|RUNPATH" >&2 || true
+    exit 1
+  }
   for unix_arch in x86_64-unix i386-unix; do
     [[ ! -e "$ANDROID_TREE/lib/wine/$unix_arch" ]] || {
       echo "Desktop Linux/32-bit Unix runtime leaked into Android WCP: $unix_arch" >&2
@@ -54,7 +65,7 @@ if [[ "${WCP_SKIP_ELF_CHECK:-0}" != "1" ]]; then
         exit 1
       fi
     fi
-  done < <(find "$ANDROID_TREE/bin" "$ANDROID_TREE/lib/wine/aarch64-unix" -type f -print0)
+  done < <(find "$ANDROID_TREE/bin" "$ANDROID_TREE/lib" -type f -print0)
   if readelf -d "$ANDROID_TREE/bin/wine" | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
     echo "Linux/glibc or Termux absolute dependency path found in Wine loader" >&2
     exit 1
@@ -153,6 +164,8 @@ test -L "$VERIFY/bin/wine"
 test -e "$VERIFY/bin/wine"
 test -x "$VERIFY/bin/wineserver"
 test -f "$VERIFY/lib/wine/aarch64-unix/ntdll.so"
+test -f "$VERIFY/lib/libandroid-sysvshm.so"
+test -f "$VERIFY/lib/wine/aarch64-unix/winex11.so"
 test -f "$VERIFY/lib/wine/aarch64-unix/winedmo.so"
 test -f "$VERIFY/lib/wine/aarch64-windows/ntdll.dll"
 test -f "$VERIFY/lib/wine/aarch64-windows/winedmo.dll"
