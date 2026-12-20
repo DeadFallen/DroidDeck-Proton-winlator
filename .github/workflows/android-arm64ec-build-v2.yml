@@ -133,14 +133,12 @@ jobs:
           test -L "$OUT/bin/wine"
           test "$(readlink "$OUT/bin/wine")" = "../lib/wine/aarch64-unix/wine"
 
-          interp="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
+          interp="$(readelf -l "$OUT/bin/wine" | sed -n 's/.*Requesting program interpreter: \\(.*\\)]/\\1/p')"
           test "$interp" = "/system/bin/linker64"
           readelf -h "$OUT/lib/wine/aarch64-unix/wine" | grep -q AArch64
           readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -q "libandroid-sysvshm.so"
           readelf -d "$OUT/lib/wine/aarch64-unix/winex11.so" | grep -Fq '$ORIGIN/../..'
 
-          # The build sysroot is TermuxFS, but runtime libraries come from the
-          # Winlator ImageFs. Reject binaries that still point at the build host.
           RUNTIME_LIBDIR="/data/data/com.winlator.cmod/files/imagefs/usr/lib"
           for elf in "$OUT/lib/wine/aarch64-unix/wine" "$OUT/bin/wineserver"; do
             readelf -d "$elf" | grep -Fq "$RUNTIME_LIBDIR" || {
@@ -151,21 +149,21 @@ jobs:
           done
 
           if find "$OUT/lib/wine" -maxdepth 1 -type d \
-              \( -name 'x86_64-unix' -o -name 'i386-unix' \) | grep -q .; then
+              \\( -name 'x86_64-unix' -o -name 'i386-unix' \\) | grep -q .; then
             echo "Desktop Linux Unix runtime leaked into Android output" >&2
             exit 1
           fi
 
           while IFS= read -r -d '' elf; do
             if file -b "$elf" | grep -q ELF; then
-              if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
+              if readelf -d "$elf" 2>/dev/null | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
                 echo "Non-Bionic/Termux dependency found: $elf" >&2
                 exit 1
               fi
             fi
           done < <(find "$OUT/bin" "$OUT/lib/wine" -type f -print0)
 
-          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\.so\.6|libpthread\.so\.0|ld-linux-aarch64|/data/data/com\.termux'; then
+          if readelf -d "$OUT/bin/wine" | grep -Eq 'libc\\.so\\.6|libpthread\\.so\\.0|ld-linux-aarch64|/data/data/com\\.termux'; then
             echo "Linux/glibc dependency found in Android Wine loader" >&2
             exit 1
           fi
@@ -181,6 +179,15 @@ jobs:
             echo "Runtime payload: Android only; no desktop Linux Unix runtime"
             echo "Package target: Winlator Proton WCP (XZ tar) with pinned Android Bionic ARM64EC Wine 11 prefix"
           } > android-runtime-build-info.txt
+
+      - name: Release build-only disk space
+        run: |
+          set -euo pipefail
+          echo "Runtime tree and provenance are preserved in android-runtime/."
+          echo "Removing compiler sources, sysroots and toolchains before prefix/WCP compression."
+          rm -rf wine android-reference "$HOME/termuxfs" "$HOME/Android/Sdk/ndk" "$HOME/toolchains"
+          df -h
+          du -sh android-runtime
 
       - name: Fetch and validate pinned Android Bionic ARM64EC Wine 11 prefix
         run: |
