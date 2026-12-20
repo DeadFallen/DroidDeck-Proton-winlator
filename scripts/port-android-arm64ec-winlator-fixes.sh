@@ -675,7 +675,7 @@ if report.is_file():
     lines.append("PORT_NOTE              dlls_win32u_opengl.c.patch: EGL_OPENGL_API rebinding, WINE_EGL_LIBRARY override and GL_TEXTURE_BINDING_2D fix ported; Android direct-present bridge intentionally skipped.")
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-if 'case IMAGE_FILE_MACHINE_AMD64:\\n#ifdef __aarch64__' not in text:
+if "case IMAGE_FILE_MACHINE_AMD64:\n#ifdef __aarch64__" not in text:
     raise SystemExit("Winlator ARM64EC PE directory adaptation did not persist")
 if text.count("#ifdef M_PERTURB") < 2:
     raise SystemExit("Android M_PERTURB guards did not persist")
