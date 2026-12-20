@@ -112,13 +112,21 @@ elif new_runtime not in s:
     raise SystemExit("unrecognized runtime library path; refusing to guess")
 
 old_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"'
-new_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\\$ORIGIN/../.. -Wl,-z,max-page-size=16384"'
+new_ldflags = "export LDFLAGS=\"-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,'\\$\\$ORIGIN/../..' -Wl,-z,max-page-size=16384\""
 if old_ldflags in s:
     s = s.replace(old_ldflags, new_ldflags, 1)
 elif new_ldflags not in s:
     raise SystemExit("unrecognized Android LDFLAGS; refusing to guess component RUNPATH")
 if new_ldflags not in s:
     raise SystemExit("Android target component-relative RUNPATH is missing")
+# OpenXR is not part of Winlator's runtime graphics path. The TermuxFS sysroot
+# advertises OpenXR pkg-config metadata but does not ship the loader library,
+# so leave the optional Wine OpenXR module out of this Android component.
+openxr_disable = "export enable_wineopenxr=no"
+if openxr_disable not in s:
+    s = s.replace(new_ldflags, new_ldflags + "\n" + openxr_disable, 1)
+if openxr_disable not in s:
+    raise SystemExit("failed to disable the unavailable optional OpenXR module")
 if "/data/data/com.termux/files/usr/lib" in s:
     raise SystemExit("Termux absolute runtime library path remains")
 if "--with-gstreamer" in s or "--without-gstreamer" in s0 or "GSTREAMER_" in s:
