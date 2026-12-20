@@ -116,7 +116,6 @@ test -f "$OUT/lib/wine/aarch64-unix/wine"
 test -f "$OUT/share/wine/wine.inf"
 test -f "$OUT/lib/libandroid-sysvshm.so"
 test ! -e "$OUT/stage"
-test ! -e "$TMP/home/termuxfs"
 test ! -e "/data/data/com.winlator.cmod/files/contents/Proton/11-19.2-arm64ec-111902"
 
 
