@@ -80,8 +80,8 @@
 - [x] Integration CI проверил spurious-wake test и fallback wiring (run 50661509597, commit 87ce3c8).
 - [x] Targeted Android ARM64EC compile-only job ранее успешно собрал `dlls/ntdll/unix/fsync.o` (GitHub Actions run 50660333045).
 - [x] FSYNC integration validation workflow прошёл все структурные проверки и standalone tests (run 50660333096).
-- [ ] Повторно собрать `server/fsync.o` на актуальном source state.
-- [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics.
+- [x] Compile-only Android ARM64EC workflow успешно собрал `server/fsync.o` и `dlls/ntdll/unix/fsync.o` на актуальном source state (run 50661742187, attempt 2).
+- [ ] Провести semantic audit: wait-any/wait-all, alertable waits, APC, abandoned mutex, mixed FSYNC/server objects, cross-process, timeout/clock semantics. Отдельно добавлен runtime harness для APC/no-key sequence fallback; результат ожидается в CI run 50666583293.
 - [ ] Проверить registry slot reuse, stale wake, generation/owner validation, dead waiter cleanup и spurious wake retry.
 - [ ] Только после compile + semantic audit подготовить минимальный WCP для отдельного тест-плана. Не устанавливать его автоматически.
 
