@@ -139,6 +139,33 @@ server.write_text(text, encoding="utf-8")
 # Ntdll maps the same registry and carries each object's shared-memory index
 # beside the futex vector. No process-local pointer hashing is needed.
 text = ntdll.read_text(encoding="utf-8")
+# Mixed FSYNC/server waits are not supported by the in-process path. Release
+# acquired FSYNC references and return STATUS_NOT_IMPLEMENTED so sync.c falls
+# back to wineserver for the complete original handle set.
+text = replace_once(
+    text,
+    `    if (has_fsync && has_server)
+        FIXME( "Can't wait on fsync and server objects at the same time!\\n" );
+    else if (has_server)
+    {
+        put_objects( objs, count );
+        WARN( "has unimplemented objects.\\n" );
+        return STATUS_NOT_IMPLEMENTED;
+    }`,
+    `    if (has_fsync && has_server)
+    {
+        FIXME( "Can't wait on fsync and server objects at the same time; falling back to wineserver.\\n" );
+        put_objects( objs, count );
+        return STATUS_NOT_IMPLEMENTED;
+    }
+    else if (has_server)
+    {
+        put_objects( objs, count );
+        WARN( "has unimplemented objects.\\n" );
+        return STATUS_NOT_IMPLEMENTED;
+    }`,
+    "mixed FSYNC/server wait fallback",
+)
 text = replace_once(
     text,
     '#include "../../../android/shm_utils/shm_utils.h"\n',
