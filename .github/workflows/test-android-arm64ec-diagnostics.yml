@@ -1,0 +1,41 @@
+name: Android ARM64EC diagnostics regression tests
+
+on:
+  push:
+    branches: [android-arm64ec-11-19.2-port]
+    paths:
+      - ".github/workflows/test-android-arm64ec-diagnostics.yml"
+      - "scripts/prepare-android-arm64ec-build.sh"
+      - "scripts/preserve-android-debug-symbols.sh"
+      - "scripts/validate-android-runtime-tree.sh"
+      - "tests/test-prepare-android-arm64ec-build.sh"
+      - "tests/test-preserve-android-debug-symbols.sh"
+      - "tests/test-validate-android-runtime-tree.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-arm64ec-diagnostics
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: Android runtime diagnostics checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout port branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Run build transformation tests
+        run: bash tests/test-prepare-android-arm64ec-build.sh
+
+      - name: Run debug symbol extraction test
+        run: bash tests/test-preserve-android-debug-symbols.sh
+
+      - name: Run runtime tree validator tests
+        run: bash tests/test-validate-android-runtime-tree.sh
