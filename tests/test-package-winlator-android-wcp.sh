@@ -10,6 +10,7 @@ PREFIX="$TMP/default_pfx_arm64"
 mkdir -p \
   "$ANDROID/bin" \
   "$ANDROID/lib/wine/aarch64-unix" \
+  "$ANDROID/lib/wine/arm64ec-windows" \
   "$ANDROID/lib/wine/aarch64-windows" \
   "$ANDROID/lib/wine/i386-windows" \
   "$ANDROID/share/wine" \
@@ -25,6 +26,7 @@ touch "$ANDROID/lib/wine/aarch64-unix/ntdll.so"
 touch "$ANDROID/lib/wine/aarch64-unix/winedmo.so"
 touch "$ANDROID/lib/libandroid-sysvshm.so"
 touch "$ANDROID/lib/wine/aarch64-unix/winex11.so"
+touch "$ANDROID/lib/wine/arm64ec-windows/ntdll.dll"
 touch "$ANDROID/lib/wine/aarch64-windows/ntdll.dll"
 touch "$ANDROID/lib/wine/aarch64-windows/winedmo.dll"
 touch "$ANDROID/lib/wine/i386-windows/ntdll.dll"
