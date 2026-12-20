@@ -123,6 +123,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          set +e  # Actions invokes bash with -e; preserve failures so diagnostics can be printed.
           diagnostic_log="$RUNNER_TEMP/ntdll-fsync-compile-diagnostics.txt"
           : > "$diagnostic_log"
 
@@ -142,5 +143,6 @@ jobs:
             exit "$compile_status"
           fi
 
+          set -e
           test -s dlls/ntdll/unix/fsync.o
           echo "PASS: dlls/ntdll/unix/fsync.o exists and is non-empty."
