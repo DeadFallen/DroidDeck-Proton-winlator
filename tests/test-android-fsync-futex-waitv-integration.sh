@@ -15,6 +15,7 @@ done
 
 grep -Fq 'shm_idx_free_map[0] &= ~(uint64_t)1' "$SERVER"
 grep -Fq 'int shm_idx = 0;' "$SERVER"
+grep -Fq "couldn't expand shm_addrs array" "$SERVER"
 grep -Fq 'addr == MAP_FAILED' "$SERVER"
 grep -Fq 'addr == MAP_FAILED' "$NTDLL"
 ! grep -Fq 'addr == (void *)-1' "$SERVER" "$NTDLL"
