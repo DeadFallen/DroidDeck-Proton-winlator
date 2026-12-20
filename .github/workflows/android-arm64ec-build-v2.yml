@@ -101,6 +101,7 @@ jobs:
           bash tests/test-validate-android-runtime-tree.sh
           bash tests/test-preserve-android-debug-symbols.sh
           bash tests/test-android-fsync-futex-waitv.sh
+          bash tests/test-android-fsync-wait-registry.sh
           bash tests/test-android-fsync-futex-waitv-integration.sh "$PWD/wine"
 
       - name: Generate Wine build system
