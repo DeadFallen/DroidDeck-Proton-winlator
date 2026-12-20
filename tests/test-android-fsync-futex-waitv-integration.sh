@@ -130,7 +130,7 @@ def function_body(signature):
     raise SystemExit("unterminated function: " + signature)
 
 wait_body = function_body("NTSTATUS fsync_wait_objects(")
-mixed = re.search(r"if\\s*\\(has_fsync && has_server\\)\\s*\\{(.*?)\\}\\s*else if", wait_body, re.S)
+mixed = re.search(r"if\s*\(has_fsync && has_server\)\s*\{(.*?)\}\s*else if", wait_body, re.S)
 if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
     raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
 
