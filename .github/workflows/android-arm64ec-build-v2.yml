@@ -1,18 +1,6 @@
 name: Build Android ARM64EC Wine runtime for Winlator
 
 on:
-  push:
-    branches: [android-arm64ec-11-19.2-port]
-    paths:
-      - ".github/workflows/android-arm64ec-build-v2.yml"
-      - "scripts/apply-android-reference-patches.sh"
-      - "scripts/port-android-arm64ec-winlator-fixes.sh"
-      - "scripts/prepare-android-arm64ec-build.sh"
-      - "scripts/validate-android-runtime-tree.sh"
-      - "scripts/package-winlator-android-wcp.sh"
-      - "tests/test-package-winlator-android-wcp.sh"
-      - "tests/test-prepare-android-arm64ec-build.sh"
-      - "tests/test-validate-android-runtime-tree.sh"
   workflow_dispatch:
 
 permissions:
