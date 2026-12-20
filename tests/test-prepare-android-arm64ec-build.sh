@@ -78,11 +78,14 @@ grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine-preloader "$OUTPUT_DIR/bin/wine-p
 ! grep -Fq -- '--without-gstreamer' "$TMP/repo/wine/build-scripts/build-step0.sh"
 ! grep -Fq 'GSTREAMER_' "$TARGET"
 grep -Fq 'export RUNTIME_PATH="/data/data/com.winlator.cmod/files/imagefs/usr"' "$TARGET"
+grep -Fq 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\$ORIGIN/../../.. -Wl,-z,max-page-size=16384"' "$TARGET"
 
 # Execute the transformed install branch with a fake make. This verifies that
 # DESTDIR staging produces the expected runtime tree and never writes to the
 # absolute Android ContentsManager path on the CI host.
 mkdir -p "$TMP/mockbin" "$TMP/home"
+mkdir -p "$TMP/home/termuxfs/aarch64/data/data/com.termux/files/usr/lib"
+printf "mock sysvshm library\\n" > "$TMP/home/termuxfs/aarch64/data/data/com.termux/files/usr/lib/libandroid-sysvshm.so"
 cat > "$TMP/mockbin/make" <<'MAKE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -111,6 +114,7 @@ test -x "$OUT/bin/wineserver"
 test -x "$OUT/bin/wine-preloader"
 test -f "$OUT/lib/wine/aarch64-unix/wine"
 test -f "$OUT/share/wine/wine.inf"
+test -f "$OUT/lib/libandroid-sysvshm.so"
 test ! -e "$OUT/stage"
 test ! -e "$TMP/home/termuxfs"
 test ! -e "/data/data/com.winlator.cmod/files/contents/Proton/11-19.2-arm64ec-111902"
