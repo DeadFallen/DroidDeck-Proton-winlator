@@ -520,6 +520,70 @@ old_xkb_trace = """        if (TRACE_ON(keyboard))
 """
 if old_xkb_trace in keyboard_text:
     keyboard_text = keyboard_text.replace(old_xkb_trace, "", 1)
+# Wine 11.19 also queries lock modifiers through XKB. Use core X11 state
+# so the Android build does not need XKB headers or extension linkage.
+old_xkb_state = "    struct x11drv_thread_data *thread_data = x11drv_thread_data();\n    XkbStateRec xkb_state;\n"
+new_xkb_state = "    struct x11drv_thread_data *thread_data = x11drv_thread_data();\n"
+if old_xkb_state in keyboard_text:
+    keyboard_text = keyboard_text.replace(old_xkb_state, new_xkb_state, 1)
+elif "XkbStateRec" in keyboard_text:
+    raise SystemExit("could not safely remove the XKB state declaration")
+
+old_lock_state = """    /* An application gaining focus sees the current lock key toggles, as on
+     * Windows. Left out of sync, update_lock_state would send a lock key press
+     * with the next key event, which applications take for a real keystroke. */
+    if (XkbGetState( event->xany.display, XkbUseCoreKbd, &xkb_state ) == Success)
+    {
+        const struct { BYTE vkey; unsigned int mask; } locks[] =
+        {
+            { VK_CAPITAL, LockMask },
+            { VK_NUMLOCK, NumLockMask },
+            { VK_SCROLL, ScrollLockMask },
+        };
+
+        for (i = 0; i < ARRAY_SIZE(locks); i++)
+        {
+            if (!locks[i].mask) continue;
+            if (!(keystate[locks[i].vkey] & 0x01) == !(xkb_state.locked_mods & locks[i].mask)) continue;
+            TRACE( "Adjusting toggle state for vkey %#.2x. State before %#.2x\\n",
+                   locks[i].vkey, keystate[locks[i].vkey] );
+            keystate[locks[i].vkey] ^= 0x01;
+            changed = TRUE;
+        }
+    }
+"""
+new_lock_state = """    /* An application gaining focus sees the current lock key toggles, as on
+     * Windows. Query the core X11 modifier state instead of depending on XKB. */
+    {
+        Window root, child;
+        int root_x, root_y, win_x, win_y;
+        unsigned int modifier_state;
+        const struct { BYTE vkey; unsigned int mask; } locks[] =
+        {
+            { VK_CAPITAL, LockMask },
+            { VK_NUMLOCK, NumLockMask },
+            { VK_SCROLL, ScrollLockMask },
+        };
+
+        if (XQueryPointer( event->xany.display, DefaultRootWindow( event->xany.display ),
+                          &root, &child, &root_x, &root_y, &win_x, &win_y, &modifier_state ))
+        {
+            for (i = 0; i < ARRAY_SIZE(locks); i++)
+            {
+                if (!locks[i].mask) continue;
+                if (!(keystate[locks[i].vkey] & 0x01) == !(modifier_state & locks[i].mask)) continue;
+                TRACE( "Adjusting toggle state for vkey %#.2x. State before %#.2x\\n",
+                       locks[i].vkey, keystate[locks[i].vkey] );
+                keystate[locks[i].vkey] ^= 0x01;
+                changed = TRUE;
+            }
+        }
+    }
+"""
+if old_lock_state in keyboard_text:
+    keyboard_text = keyboard_text.replace(old_lock_state, new_lock_state, 1)
+elif "XkbGetState" in keyboard_text or "XkbStateRec" in keyboard_text:
+    raise SystemExit("could not safely replace the remaining XKB lock-state query")
 if "XkbKeycodeToKeysym" in keyboard_text or "XkbTranslateKeySym" in keyboard_text:
     raise SystemExit("XKB extension calls remain in Android keyboard port")
 keyboard.write_text(keyboard_text, encoding="utf-8")
@@ -582,7 +646,7 @@ required = {
     "Winlator FSYNC protocol field and DRM handoff": "reply->sync_shm_idx" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_inproc_text and "fsync_drm_export_fd( fd )" in server_thread_text and "fsync_import_drm_fd( syncobj_fd )" in ntdll_sync_text,
     "No stale FSYNC protocol field names": all("fsync_shm_idx" not in p.read_text(encoding="utf-8") for p in (server_inproc, server_thread, ntdll_sync, root / "dlls/ntdll/unix/fsync.c")),
     "Android WinePulse Bionic adaptations": "#ifndef __ANDROID__" in pulse_text and "Failed to create PulseAudio timer event" in pulse_text,
-    "X11 keyboard does not require XKB": "XkbKeycodeToKeysym" not in keyboard_text and "keycode_to_keysym" in keyboard_text,
+    "X11 keyboard does not require XKB": all(token not in keyboard_text for token in ("XkbKeycodeToKeysym", "XkbTranslateKeySym", "XkbGetState", "XkbStateRec", "XkbUseCoreKbd")) and "keycode_to_keysym" in keyboard_text and "XQueryPointer" in keyboard_text,
     "Android window atom is registered": "XATOM__NET_WM_HWND" in h_text and '"_NET_WM_HWND"' in main_text,
     "Android virtual-address and writewatch limits": "0x7fffff0000" in virtual_text and "Kernel writewatches are not supported on Android" in virtual_text,
     "signal context masks PSTATE": "PSTATE_sig(sigcontext) & cpsr_user_mask" in signal_text,
