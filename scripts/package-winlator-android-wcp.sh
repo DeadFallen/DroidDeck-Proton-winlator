@@ -19,6 +19,7 @@ for path in \
   "$ANDROID_TREE/lib/wine/aarch64-unix/winex11.so" \
   "$ANDROID_TREE/lib/wine/aarch64-unix/ntdll.so" \
   "$ANDROID_TREE/lib/wine/aarch64-unix/winedmo.so" \
+  "$ANDROID_TREE/lib/wine/arm64ec-windows/ntdll.dll" \
   "$ANDROID_TREE/lib/wine/aarch64-windows/ntdll.dll" \
   "$ANDROID_TREE/lib/wine/aarch64-windows/winedmo.dll" \
   "$ANDROID_TREE/lib/wine/i386-windows/ntdll.dll" \
@@ -167,6 +168,7 @@ test -f "$VERIFY/lib/wine/aarch64-unix/ntdll.so"
 test -f "$VERIFY/lib/libandroid-sysvshm.so"
 test -f "$VERIFY/lib/wine/aarch64-unix/winex11.so"
 test -f "$VERIFY/lib/wine/aarch64-unix/winedmo.so"
+test -f "$VERIFY/lib/wine/arm64ec-windows/ntdll.dll"
 test -f "$VERIFY/lib/wine/aarch64-windows/ntdll.dll"
 test -f "$VERIFY/lib/wine/aarch64-windows/winedmo.dll"
 test -f "$VERIFY/lib/wine/i386-windows/ntdll.dll"
