@@ -2,11 +2,14 @@
 set -euo pipefail
 
 # Standalone CI check; does not build Proton or package a WCP.
-
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN="$(mktemp)"
-trap 'rm -f "$BIN"' EXIT
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 
 cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
-  "$ROOT/tests/android-fsync-wait-registry-prototype.c" -o "$BIN"
-timeout 15s "$BIN"
+  "$ROOT/tests/android-fsync-wait-registry-prototype.c" -o "$TMP/prototype"
+timeout 15s "$TMP/prototype"
+
+cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
+  "$ROOT/tests/test-android-fsync-wait-registry-header.c" -o "$TMP/header-test"
+timeout 15s "$TMP/header-test"
