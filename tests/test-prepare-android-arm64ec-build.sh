@@ -28,7 +28,8 @@ export RUNTIME_PATH="/data/data/com.termux/files/usr"
 export install_dir=$deps/../opt/wine
 export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"
 
-if [ "$arg" == "--build-sysvshm" ]; then
+for arg in "$@"; do
+  if [ "$arg" == "--build-sysvshm" ]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
     if [ -d "$PROJECT_ROOT/android/android_sysvshm" ]; then
@@ -46,7 +47,6 @@ if [ "$arg" == "--build-sysvshm" ]; then
     fi
   fi
 
-  for arg in "$@"; do
   if [ "$arg" == "--configure" ]; then
     ./configure \
       --prefix $install_dir \
