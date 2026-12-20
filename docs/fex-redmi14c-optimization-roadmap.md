@@ -28,16 +28,25 @@
 
 ## 2. Этап 0 — инвентаризация FEX, который предоставляет Winlator
 
-Статус: **[В ОЧЕРЕДИ]**. Это фиксация внешней зависимости, а не подготовка собственной сборки FEX.
+Статус: **[ЧАСТИЧНО: исходники Winlator изучены, устройство ещё не проверено]**. Это фиксация внешней зависимости, а не подготовка собственной сборки FEX.
 
-- [ ] Определить фактическую версию/commit FEX, которую Winlator устанавливает на целевом устройстве.
-- [ ] Определить фактический ABI и доступные runtime-компоненты: x86, x86-64, WoW64/ARM64EC, Vulkan thunk и loader integration.
-- [ ] Установить, где Winlator хранит runtime и как Proton получает путь/переменные окружения.
-- [ ] Зафиксировать версию Winlator, FEX runtime, ABI, хеши реально используемых бинарников и конфигурацию запуска, если эти сведения доступны без root.
-- [ ] Проверить, обновляется ли FEX независимо от Proton и как обнаруживается несовместимое обновление.
-- [ ] Если Winlator не раскрывает версию или хеш, явно записать «неизвестно», не подставлять версию из чужого репозитория.
+**Подтверждено по исходникам Winlator-Ludashi, branch `5.0`:**
+- [x] Default emulator для контейнера — `FEXCore`; default package identifier/version — `2611` (`DefaultVersion.FEXCORE`), bundled asset — `app/src/main/assets/fexcore/fexcore-2611.tzst`.
+- [x] ARM64EC launch path выбирает `HODLL=libwow64fex.dll` для FEXCore; альтернативный путь выбирает `wowbox64.dll`.
+- [x] FEXCore package интегрируется в ImageFS: DLL-компоненты в Wine `system32`, Unix libraries в `usr/lib/wine/aarch64-unix`; launcher проверяет наличие `libarm64ecfex.so` и `libwow64fex.so`.
+- [x] Контейнер хранит отдельно выбранные `fexcoreVersion` и `fexcorePreset`; FEXCore preset environment variables добавляются при запуске. Default preset — `INTERMEDIATE`.
+- [x] FEXCore version picker получает установленные профили через `ContentsManager`; это отдельный Winlator content/runtime mechanism, не часть Proton package.
 
-Критерий готовности: имеется достоверная карточка внешнего FEX runtime, предоставляемого Winlator, и понятен контракт его подключения к Proton.
+**Важно:** `2611` пока подтверждён как версия FEXCore package, заданная в исходниках Winlator. Это ещё не доказательство точного commit/build фактически загруженных на Redmi 14C FEX binaries.
+
+Остаётся проверить на целевом устройстве:
+- [ ] Получить фактическую версию/commit/build FEX, который Winlator использует в установленном контейнере; не считать package label доказательством runtime commit.
+- [ ] Подтвердить ABI и реально установленные компоненты: x86, x86-64, WoW64/ARM64EC, Vulkan thunk и loader integration.
+- [ ] Зафиксировать фактические пути, хеши используемых DLL/SO и launch environment без root, если доступно.
+- [ ] Проверить, обновляется ли FEXCore независимо от Proton и как Winlator обнаруживает/восстанавливает несовместимое обновление.
+- [ ] Если устройство не раскрывает версию или хеш, явно записать «неизвестно», не подставлять версию из чужого репозитория.
+
+Критерий готовности: имеется достоверная карточка фактического FEXCore runtime с целевого Redmi 14C и понятен контракт его подключения к Proton.
 
 ## 3. Этап 1 — Proton/Wine ↔ FEX integration
 
