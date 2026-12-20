@@ -5,8 +5,17 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/repo/scripts" "$TMP/repo/wine/build-scripts"
+mkdir -p "$TMP/repo/scripts" "$TMP/repo/wine/build-scripts" "$TMP/repo/wine/android/android_sysvshm"
 cp "$ROOT/scripts/prepare-android-arm64ec-build.sh" "$TMP/repo/scripts/"
+cat > "$TMP/repo/wine/android/android_sysvshm/android_sysvshm.c" <<'SHM'
+#include <stddef.h>
+typedef int key_t;
+struct shmid_ds { int dummy; };
+int shmget(key_t key, size_t size, int flags) { return 0; }
+void *shmat(int shmid, const void *addr, int flags) { return 0; }
+int shmdt(const void *addr) { return 0; }
+int shmctl(int shmid, int cmd, struct shmid_ds *buf) { return 0; }
+SHM
 cat > "$TMP/repo/wine/build-scripts/build-step0.sh" <<'STEP0'
 #!/bin/bash
 ./configure --without-gstreamer
@@ -79,8 +88,33 @@ grep -Fq 'ln -sf ../lib/wine/aarch64-unix/wine-preloader "$OUTPUT_DIR/bin/wine-p
 ! grep -Fq 'GSTREAMER_' "$TARGET"
 grep -Fq 'export RUNTIME_PATH="/data/data/com.winlator.cmod/files/imagefs/usr"' "$TARGET"
 grep -Fq 'export LDFLAGS=' "$TARGET"
-grep -Fq '\\\$ORIGIN/../..' "$TARGET"
+grep -Fq '\\\$\$ORIGIN/../..' "$TARGET"
 grep -Fq 'export enable_wineopenxr=no' "$TARGET"
+for symbol in libandroid_shmget libandroid_shmat libandroid_shmdt libandroid_shmctl; do
+  grep -Fq "$symbol" "$TMP/repo/wine/android/android_sysvshm/android_sysvshm.c"
+  grep -Fq "$symbol" "$TARGET"
+done
+
+# Exercise the real shell -> environment -> GNU make -> recipe-shell path.
+# The linker must receive a literal single-dollar $ORIGIN, not "\RIGIN".
+mkdir -p "$TMP/link-test" "$TMP/link-bin"
+cat > "$TMP/link-bin/capture-link-args" <<'CAPTURE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$CAPTURE_ARGS"
+CAPTURE
+chmod +x "$TMP/link-bin/capture-link-args"
+cat > "$TMP/link-test/Makefile" <<'MAKE'
+all:
+	@capture-link-args $(LDFLAGS)
+MAKE
+(
+  export HOME="$TMP/home"
+  source "$TARGET"
+  export PATH="$TMP/link-bin:$PATH"
+  export CAPTURE_ARGS="$TMP/link-test/link-args.txt"
+  make -C "$TMP/link-test"
+)
+grep -Fxq -- '-Wl,-rpath,$ORIGIN/../..' "$TMP/link-test/link-args.txt"
 # From lib/wine/aarch64-unix, two parent levels resolve to component/lib.
 mkdir -p "$TMP/component/lib/wine/aarch64-unix"
 resolved_lib="$(realpath -m "$TMP/component/lib/wine/aarch64-unix/../..")"
