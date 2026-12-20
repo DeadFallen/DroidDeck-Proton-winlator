@@ -28,7 +28,25 @@ export RUNTIME_PATH="/data/data/com.termux/files/usr"
 export install_dir=$deps/../opt/wine
 export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"
 
-for arg in "$@"; do
+if [ "$arg" == "--build-sysvshm" ]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+    if [ -d "$PROJECT_ROOT/android/android_sysvshm" ]; then
+        echo "Building android_sysvshm library..."
+        cd "$PROJECT_ROOT/android/android_sysvshm"
+        ./build-aarch64.sh
+        if [ $? -eq 0 ]; then
+            echo "android_sysvshm built successfully"
+            mkdir -p "$deps/lib"
+            cp build-aarch64/libandroid-sysvshm.so "$deps/lib/"
+        else
+            echo "Warning: android_sysvshm build failed"
+        fi
+        cd "$PROJECT_ROOT"
+    fi
+  fi
+
+  for arg in "$@"; do
   if [ "$arg" == "--configure" ]; then
     ./configure \
       --prefix $install_dir \
