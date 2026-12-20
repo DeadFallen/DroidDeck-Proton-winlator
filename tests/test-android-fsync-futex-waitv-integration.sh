@@ -114,6 +114,26 @@ if len(calls("futex_wake")) != 5:
 if len(calls("do_single_wait")) != 3:
     raise SystemExit("ntdll do_single_wait declaration/call-site count mismatch")
 
+def function_body(signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing function: " + signature)
+    brace = source.find("{", start)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+wait_body = function_body("NTSTATUS fsync_wait_objects(")
+mixed = re.search(r"if\\s*\\(has_fsync && has_server\\)\\s*\\{(.*?)\\}\\s*else if", wait_body, re.S)
+if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
+    raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
+
 for required in (
     "obj->shm_idx = cache.shm_idx;",
     "obj->shm_idx = shm_idx;",
