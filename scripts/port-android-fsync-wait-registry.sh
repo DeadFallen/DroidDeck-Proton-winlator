@@ -121,9 +121,9 @@ text = replace_once(text, anchor, insert, "server wait registry creation")
 text = replace_function(
     text,
     "static void android_fsync_notify_waiters(void)",
-    """static void android_fsync_notify_waiters(unsigned int shm_idx)
+    """static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
 {
-    wine_fsync_waitv_wake( waitv_registry, shm_idx, INT_MAX );
+    wine_fsync_waitv_wake( waitv_registry, shm_idx, max_wake );
     if (__atomic_load_n( &waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE ))
     {
         uint32_t *sequence = get_shm( 0 );
@@ -241,7 +241,7 @@ prototype = """#ifdef __ANDROID__
 static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
                                         const uint32_t *keys, const struct timespec64 *end,
                                         clockid_t clock_id );
-static void android_fsync_notify_waiters(unsigned int shm_idx);
+static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake);
 #endif
 
 """
@@ -269,7 +269,7 @@ text = replace_function(text, "static inline int futex_wait_multiple(", new_wait
 new_wake = """static inline int futex_wake( int *addr, int val, unsigned int shm_idx )
 {
 #ifdef __ANDROID__
-    android_fsync_notify_waiters( shm_idx );
+    android_fsync_notify_waiters( shm_idx, val );
 #else
     (void)shm_idx;
 #endif
