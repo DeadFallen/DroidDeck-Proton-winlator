@@ -3,7 +3,7 @@ set -euo pipefail
 
 DEFAULT_WINE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../wine" && pwd)"
 case "${1:-}" in
-  layout|registry|hooks|no-drm|compile|all)
+  layout|registry|hooks|hooks-server|hooks-ntdll|wiring|no-drm|compile|all)
     CHECK="${1:-all}"
     WINE="${2:-$DEFAULT_WINE}"
     ;;
