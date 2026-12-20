@@ -5,6 +5,7 @@ on:
     branches:
       - android-arm64ec-11-19.2-port
       - android-fsync-futex-emulation-prototype
+      - android-fsync-wait-registry
     paths:
       - ".github/workflows/test-android-arm64ec-diagnostics.yml"
       - "scripts/prepare-android-arm64ec-build.sh"
@@ -18,6 +19,8 @@ on:
       - "tests/android-fsync-futex-waitv-prototype.c"
       - "tests/test-android-fsync-futex-waitv.c"
       - "tests/test-android-fsync-futex-waitv.sh"
+      - "tests/android-fsync-wait-registry-prototype.c"
+      - "tests/test-android-fsync-wait-registry.sh"
   workflow_dispatch:
 
 permissions:
@@ -46,6 +49,9 @@ jobs:
 
       - name: Run Android FSYNC futex-waitv emulation prototype
         run: bash tests/test-android-fsync-futex-waitv.sh
+
+      - name: Run selective Android FSYNC waiter registry prototype
+        run: bash tests/test-android-fsync-wait-registry.sh
 
       - name: Run debug symbol extraction test
         run: bash tests/test-preserve-android-debug-symbols.sh
