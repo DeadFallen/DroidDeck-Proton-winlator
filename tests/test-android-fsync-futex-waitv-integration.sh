@@ -98,12 +98,13 @@ check_hooks_ntdll() {
 }
 
 check_wiring() {
-  python3 - "$NTDLL" <<'PY'
+  python3 - "$NTDLL" "$WINE/dlls/ntdll/unix/sync.c" <<'PY'
 import pathlib
 import re
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+sync_source = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 def calls(name):
     return [m.start() for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\s*\(", source)]
 
@@ -133,6 +134,8 @@ wait_body = function_body("NTSTATUS fsync_wait_objects(")
 mixed = re.search(r"if\s*\(has_fsync && has_server\)\s*\{(.*?)\}\s*else if", wait_body, re.S)
 if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
     raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
+if "if ((ret = inproc_wait( count, handles, type, alertable, timeout )) != STATUS_NOT_IMPLEMENTED)" not in sync_source or "ret = server_wait(" not in sync_source:
+    raise SystemExit("sync.c must route STATUS_NOT_IMPLEMENTED waits to wineserver")
 
 for required in (
     "obj->shm_idx = cache.shm_idx;",
