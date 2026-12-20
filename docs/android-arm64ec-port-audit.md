@@ -71,11 +71,11 @@ The 80-patch Android reference series was checked sequentially against the pinne
 
 The reference repository `DeadFallen/proton-wine-test-packager` is a fork of `AndreVto/proton-wine` (Wine 11.0 Android reference). A successful configure experiment there is not a configure/build result for the exact DroidDeck-Proton 11-19.2 source. It will be used only to transfer verified toolchain and packaging techniques after compatibility review. No WCP from that reference branch is a valid 11-19.2 deliverable.
 
-Next work is to classify the 29 conflicts, port only the necessary Winlator Android behavior onto the exact Wine 11.14 tree, and then run the Android configure/build against that exact source. The Wine submodule pointer and existing Proton patch tiers must remain intact.
+Next work is to finish static runtime-payload validation, then obtain explicit approval before dispatching the manual full Android Wine/Proton runtime build. The Wine submodule pointer and existing Proton patch tiers must remain intact.
 
 ## Winlator-specific semantic review of patch conflicts
 
-The raw apply audit is a context check, not a verdict that every conflicting patch is required. The exact Wine 11.14 source already contains several of the behaviors that the older Android reference patch tries to add:
+The raw apply audit is a context check, not a verdict that every conflicting patch is required. The exact Wine 11.19 source already contains several of the behaviors that the older Android reference patch tries to add:
 
 - ARM64 CPSR/PSTATE user-bit masking is already present in `unix_private.h`, `signal_arm64.c`, and `thread.c`. The reference patch conflicts because the target has newer Proton-side context and additional SSBS handling; these protections are retained rather than duplicated.
 - DroidDeck's Wine source already has its esync implementation in `ntdll/unix/sync.c`, `server/inproc_sync.c`, `server/thread.c`, and the corresponding server protocol. The older Android esync hunks are not imported.
@@ -84,4 +84,4 @@ The raw apply audit is a context check, not a verdict that every conflicting pat
 - Winlator's ARM64EC component layout uses `aarch64-windows` for the 64-bit Windows builtins and `i386-windows` for WoW64. The Android reference loader's AArch64 PE-directory mapping is therefore ported explicitly.
 - Bionic does not provide glibc's `M_PERTURB` mallopt option. The two optional allocator perturbation calls in the Wine loader are guarded so they remain enabled on glibc builds and compile out on Bionic.
 
-The configure smoke workflow applies the clean patch set, applies the small Winlator-specific source adaptation, builds Wine's native helper tools, then configures the Android ARM64EC target. This is a configure/build-system validation only; it does not produce or publish a user-facing package.
+The exact-source audit on 2026-12-20 passed on commit `f1aa55aa` in workflow `50585866717`: patch checkout, compatibility classification, application of the Android reference patches, Winlator-specific adaptations and runtime-path validation all succeeded. The configure smoke passed on commit `8cad19e3` in workflow `50583021402`, including native helper tools and Android ARM64EC configure. These checks do not compile Wine runtime binaries.
