@@ -157,6 +157,22 @@ for header in (server_header, ntdll_header):
 text = server.read_text(encoding="utf-8")
 text = replace_once(
     text,
+    """        if (addr == (void *)-1)
+        {
+            fprintf( stderr, "fsync: failed to map page %d (offset %#zx): ",
+                     entry, (size_t)entry * FSYNC_SHM_PAGE_SIZE );
+            perror( "mmap" );
+        }
+""",
+    """        if (addr == MAP_FAILED)
+            fatal_error( "fsync: failed to map page %d (offset %#zx): %s\\n",
+                         entry, (size_t)entry * FSYNC_SHM_PAGE_SIZE, strerror(errno) );
+""",
+    "server FSYNC mmap failure handling",
+)
+text = replace_once(text, "    int shm_idx;\n    int *shm;\n", "    int shm_idx = 0;\n    int *shm;\n", "server FSYNC shm index initialization")
+text = replace_once(
+    text,
     "#include <stdint.h>\n",
     "#include <stdint.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#include \"../android/shm_utils/shm_utils.h\"\n#endif\n",
     "server FSYNC Android includes",
@@ -230,6 +246,21 @@ server.write_text(text, encoding="utf-8")
 # Client side: use the same shared sequence to emulate waitv with one ordinary
 # process-shared FUTEX_WAIT_BITSET. The original Wine wait/acquire logic stays.
 text = ntdll.read_text(encoding="utf-8")
+text = replace_once(
+    text,
+    """        if (addr == (void *)-1)
+            ERR("Failed to map page %d (offset %s).\\n", entry,
+                 wine_dbgstr_longlong((off_t)entry * FSYNC_SHM_PAGE_SIZE));
+""",
+    """        if (addr == MAP_FAILED)
+        {
+            ERR("Failed to map page %d (offset %s): %s.\\n", entry,
+                wine_dbgstr_longlong((off_t)entry * FSYNC_SHM_PAGE_SIZE), strerror(errno));
+            abort();
+        }
+""",
+    "ntdll FSYNC mmap failure handling",
+)
 text = replace_once(
     text,
     "#include <stdint.h>\n",
