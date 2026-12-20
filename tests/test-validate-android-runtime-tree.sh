@@ -87,7 +87,7 @@ fi
 grep -Fq "libc.so.6" "$TMP/bad-dependency.log"
 
 mkdir -p "$OUT/lib/wine/x86_64-unix"
-if PATH="$MOCK_BIN:$PATH" "$VALIDATOR" "$OUT" >"$TMP/desktop-runtime.log" 2>&1; then
+if PATH="$MOCK_BIN:$PATH" bash "$VALIDATOR" "$OUT" >"$TMP/desktop-runtime.log" 2>&1; then
     echo "validator accepted a desktop Linux Unix runtime directory" >&2
     exit 1
 fi
