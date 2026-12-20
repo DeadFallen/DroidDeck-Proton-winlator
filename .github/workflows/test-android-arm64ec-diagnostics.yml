@@ -38,11 +38,11 @@ jobs:
       - name: Run build transformation tests
         run: bash tests/test-prepare-android-arm64ec-build.sh
 
-      - name: Run Android ESYNC memfd hardening tests
-        run: bash tests/test-android-esync-memory.sh
-
       - name: Run Android FSYNC DRM node fallback tests
         run: bash tests/test-android-fsync-probe.sh
+
+      - name: Run Android ESYNC memfd hardening tests
+        run: bash tests/test-android-esync-memory.sh
 
       - name: Run debug symbol extraction test
         run: bash tests/test-preserve-android-debug-symbols.sh
