@@ -111,7 +111,6 @@ if old_runtime in s:
 elif new_runtime not in s:
     raise SystemExit("unrecognized runtime library path; refusing to guess")
 
-expected_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\$ORIGIN/../../.. -Wl,-z,max-page-size=16384"'
 expected_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\\$ORIGIN/../../.. -Wl,-z,max-page-size=16384"'
 if expected_ldflags not in s:
     raise SystemExit("Android target RPATH/page-size/component-library flags differ from the audited reference")
