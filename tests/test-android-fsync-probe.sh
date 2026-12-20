@@ -27,6 +27,7 @@ int fsync_check_support(void)
 }
 
 static char shm_name[29];
+int main(void) { return shm_name[0]; }
 EOF
 
 bash "$ROOT/scripts/port-android-fsync-probe-diagnostics.sh" "$WINE"
