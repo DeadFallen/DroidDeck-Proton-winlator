@@ -111,9 +111,14 @@ if old_runtime in s:
 elif new_runtime not in s:
     raise SystemExit("unrecognized runtime library path; refusing to guess")
 
-expected_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\\$ORIGIN/../../.. -Wl,-z,max-page-size=16384"'
-if expected_ldflags not in s:
-    raise SystemExit("Android target RPATH/page-size/component-library flags differ from the audited reference")
+old_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"'
+new_ldflags = 'export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-rpath,\\$ORIGIN/../../.. -Wl,-z,max-page-size=16384"'
+if old_ldflags in s:
+    s = s.replace(old_ldflags, new_ldflags, 1)
+elif new_ldflags not in s:
+    raise SystemExit("unrecognized Android LDFLAGS; refusing to guess component RUNPATH")
+if new_ldflags not in s:
+    raise SystemExit("Android target component-relative RUNPATH is missing")
 if "/data/data/com.termux/files/usr/lib" in s:
     raise SystemExit("Termux absolute runtime library path remains")
 if "--with-gstreamer" in s or "--without-gstreamer" in s0 or "GSTREAMER_" in s:
