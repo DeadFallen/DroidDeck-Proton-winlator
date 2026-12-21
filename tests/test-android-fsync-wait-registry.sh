@@ -28,8 +28,6 @@ import sys
 
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 for restored, wake in (
-    ("__atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
-     "futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );"),
     ("__sync_fetch_and_add( &semaphore->count, 1 );",
      "futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );"),
     ("__atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );",
@@ -37,5 +35,14 @@ for restored, wake in (
 ):
     if restored not in source or wake not in source:
         raise SystemExit("wait-all rollback patch is missing a restored-resource wake")
+for required in (
+    "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
+    "mutex_rollback[i] = (tid == ~0) ? 2 : 1;",
+    "if (mutex_rollback[i])",
+    "int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;",
+    "futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );",
+):
+    if required not in source:
+        raise SystemExit("wait-all mutex rollback patch is missing ownership preservation: " + required)
 print("Android FSYNC wait-all rollback source wiring: PASS")
 PY
