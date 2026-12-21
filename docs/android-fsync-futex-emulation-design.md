@@ -104,6 +104,24 @@ These calls are made by Wine's native Android-side components. FEX 2612's
 guest Linux `futex_waitv` passthrough is a separate syscall-emulation path and
 is not, by itself, evidence that Wine FSYNC is blocked by FEX.
 
+## Android FSYNC capability gate
+
+The Android server-side `fsync_check_support()` must not probe
+`futex_waitv`: this port replaces that operation with ordinary
+`FUTEX_WAIT_BITSET` waits. It probes the exact ordinary futex operation used
+by the waiter, with a deliberately mismatched expected value. A kernel
+`EAGAIN` response proves the syscall was accepted without putting the probe
+thread to sleep. Any other result disables FSYNC and is logged with the return
+value and errno.
+
+The corresponding ntdll `fsync_init()` skips its upstream
+`futex_waitv` capability probe on Android. The server's
+`droiddeck-fsync: enabled ...` line plus `fsync: up and running.` are the
+minimum startup evidence that the server selected and initialized FSYNC.
+If the capability probe reports disabled, investigate its exact errno and the
+Android syscall policy before changing the waiter registry. Do not infer the
+cause from the generic server-side synchronization message alone.
+
 Device integration sequence:
 1. Confirm the installed FEXCore version is actually 2612 and record available
    runtime diagnostics; do not infer it from Winlator's source default.
