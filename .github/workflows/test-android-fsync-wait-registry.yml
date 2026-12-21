@@ -8,6 +8,8 @@ on:
     paths:
       - ".github/workflows/test-android-fsync-wait-registry.yml"
       - "android-fsync-waitv.h"
+      - "scripts/port-android-fsync-wait-registry.sh"
+      - "tests/test-android-fsync-wait-all-rollback.c"
       - "tests/android-fsync-wait-registry-prototype.c"
       - "tests/test-android-fsync-wait-registry-header.c"
       - "tests/test-android-fsync-wait-registry-owner-recovery.c"
