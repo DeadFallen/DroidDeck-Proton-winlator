@@ -108,14 +108,15 @@ static void run_crash(unsigned int stage, void *(*fn)(void *), const char *label
 static void test_reaper_death_takeover(void)
 {
     pthread_t owner, reaper;
-    injected_stage = 0;
+    __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+    injected_stage = WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED;
+    __atomic_store_n(&hold_reaper, 0, __ATOMIC_RELEASE);
+    /* Create the reaper first so its TID cannot be reused from the dead owner. */
+    check(!pthread_create(&reaper, NULL, sweep_worker, NULL),
+          "create faulting reaper");
     check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
           "create orphan owner");
     check(!pthread_join(owner, NULL), "join orphan owner");
-    injected_stage = WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED;
-    __atomic_store_n(&hold_reaper, 0, __ATOMIC_RELEASE);
-    check(!pthread_create(&reaper, NULL, sweep_worker, NULL),
-          "create faulting reaper");
     __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
     check(!pthread_join(reaper, NULL), "join faulting reaper");
     __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
@@ -132,16 +133,16 @@ static void test_concurrent_sweepers(void)
     for (round = 0; round < 100; ++round)
     {
         pthread_t owner, first, second;
-        injected_stage = 0;
-        check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
-              "create concurrent-sweep orphan");
-        check(!pthread_join(owner, NULL), "join concurrent-sweep orphan");
         __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&hold_reaper, 1, __ATOMIC_RELEASE);
         __atomic_store_n(&other_sweeper_done, 0, __ATOMIC_RELEASE);
         injected_stage = WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED;
+        /* Keep both sweeper TIDs alive before creating the orphan owner. */
         check(!pthread_create(&first, NULL, sweep_worker, NULL), "create first sweeper");
         check(!pthread_create(&second, NULL, sweep_worker, NULL), "create second sweeper");
+        check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
+              "create concurrent-sweep orphan");
+        check(!pthread_join(owner, NULL), "join concurrent-sweep orphan");
         __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
         check(!pthread_join(first, NULL), "join first sweeper");
         check(!pthread_join(second, NULL), "join second sweeper");
