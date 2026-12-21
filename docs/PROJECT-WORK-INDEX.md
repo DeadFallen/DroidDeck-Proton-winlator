@@ -24,13 +24,13 @@ Winlator на Redmi 14C (8/256, Android 16 / HyperOS 3, ARM64, MediaTek MT6768/M
 |---|---|---|---|---|
 | A | Winlator Android/native | [Winlator-Ludashi-redmi14c](https://github.com/DeadFallen/Winlator-Ludashi-redmi14c/tree/5.0), `5.0` | Отдельный roadmap | JNI, память, потоки, EGL/DisplayX, Vulkan, Mali, CPU/translators, RAM, стабильность |
 | B | Proton/Wine Android port | [DroidDeck-Proton-winlator](https://github.com/DeadFallen/DroidDeck-Proton-winlator/tree/android-fsync-wait-registry), `android-fsync-wait-registry` | Активное основное направление | Wine 11.19 Android/ARM64EC integration, build system, Winlator compatibility, WCP contract |
-| C | FSYNC / ESYNC | Тот же Proton repo, отдельные design/tests/workflows | Статическая работа частично пройдена; device runtime не пройден | Android futex wait emulation, Wine server + ntdll wiring, tests, затем FSYNC device test; ESYNC отдельно после FSYNC |
+| C | FSYNC / ESYNC | Тот же Proton repo, отдельные design/tests/workflows | Статическая интеграция пройдена частично; добавлена диагностика Android FUTEX_WAIT_BITSET capability gate; device runtime не пройден | Проверить errno capability probe и подтверждение wineserver FSYNC init на Redmi 14C; затем проверить waiter/wake paths. ESYNC отдельно после FSYNC |
 | D | FEX runtime compatibility for FSYNC | FEX поставляется Winlator; аудит отражён в Proton docs | **Условно разрешено в рамках FSYNC** | Проверять FEX 2612 только на конкретной границе Wine FSYNC/ARM64EC/runtime; патчить только при воспроизводимом дефекте. Не делать общий FEX audit и не менять runtime ради гипотетической оптимизации |
 | E | PanVK custom driver | Отдельный PanVK fork | Эксперимент / изолировано | Winlator WCP only; артефакты и высокое потребление памяти не закрыты; не смешивать с системным Mali и Wine FSYNC |
 
 ## Порядок работы сейчас
 
-1. Продолжать направление C: завершить статические проверки FSYNC, затем перейти к runtime-проверке на Redmi 14C с фактическим FEX 2612.
+1. Продолжать направление C: после новой диагностики получить результат FUTEX_WAIT_BITSET probe и подтверждение FSYNC init; затем runtime-проверить waiter/wake paths на Redmi 14C с фактическим FEX 2612.
 2. Если runtime-трассы укажут на проблему на границе Wine FSYNC ↔ ARM64EC/FEX, разрешён точечный аудит направления D и минимальный патч в FEX/Winlator repo с отдельным compile/test доказательством.
 3. Не исследовать FEX futex_waitv passthrough как объяснение Wine FSYNC без доказательства: Wine Android FSYNC использует обычные futex wait/wake операции; FEX guest Linux futex_waitv — другой syscall path.
 4. Продолжить направление B: аудит и подготовка Proton/Wine 11.19 для Winlator. Не начинать full build без отдельной причины.
