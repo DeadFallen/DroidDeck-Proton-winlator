@@ -3,6 +3,7 @@ static void wine_fsync_waitv_test_hook(unsigned int stage);
 #define WINE_FSYNC_WAITV_TEST_HOOK(stage) wine_fsync_waitv_test_hook(stage)
 #include "../android-fsync-waitv.h"
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
