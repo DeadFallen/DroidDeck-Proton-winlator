@@ -70,6 +70,7 @@ static int enter_apc_fallback(void)
     int result = wine_fsync_waitv_wait(&shared->registry, entries, 2, NULL, CLOCK_MONOTONIC);
     if (result != -1 || errno != ENOTSUP) return -1;
 
+    __atomic_store_n(&handoff_stage, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&shared->registry.fallback_waiters, 1, __ATOMIC_ACQ_REL);
     __atomic_store_n(&handoff_stage, 2, __ATOMIC_RELEASE);
     while (!__atomic_load_n(&handoff_release, __ATOMIC_ACQUIRE)) sched_yield();
