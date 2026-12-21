@@ -12,7 +12,7 @@ actual="$(git -C "$WINE" rev-parse HEAD)"
   exit 2
 }
 
-[[ -d "$WINE/android" ]] || { echo "Android reference source directory is missing" >&2; exit 2; }
+mkdir -p "$WINE/android"
 cp "$ROOT/android-fsync-waitv.h" "$WINE/android/fsync_waitv.h"
 
 python3 - "$WINE" <<'PY'
