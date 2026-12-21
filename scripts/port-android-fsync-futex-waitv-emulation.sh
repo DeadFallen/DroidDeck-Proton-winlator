@@ -191,14 +191,32 @@ new_support = """int fsync_check_support(void)
 {
 #ifdef __ANDROID__
     const char *env = getenv( "WINEFSYNC" );
-    int probe = 0;
     long ret;
+    int saved_errno;
 
-    if (!env || !atoi( env )) return 0;
+    if (!env || !atoi( env ))
+    {
+        fprintf( stderr, "droiddeck-fsync: disabled (WINEFSYNC=%s)\\n", env ? env : "unset" );
+        return 0;
+    }
+
+    /*
+     * Android may block futex_waitv, but this port uses ordinary
+     * FUTEX_WAIT_BITSET. Probe that exact operation with a mismatched value:
+     * EAGAIN proves the syscall reached the kernel without sleeping.
+     */
     errno = 0;
-    /* A mismatched expected value must produce EAGAIN, not seccomp denial. */
-    ret = syscall( __NR_futex, &probe, FUTEX_WAIT_BITSET, 1, NULL, NULL, FUTEX_BITSET_MATCH_ANY );
-    return ret == -1 && errno == EAGAIN;
+    ret = syscall( __NR_futex, &(int){0}, FUTEX_WAIT_BITSET, 1, NULL, NULL, FUTEX_BITSET_MATCH_ANY );
+    saved_errno = errno;
+    if (ret == -1 && saved_errno == EAGAIN)
+    {
+        fprintf( stderr, "droiddeck-fsync: enabled (WINEFSYNC=1, FUTEX_WAIT_BITSET probe passed)\\n" );
+        return 1;
+    }
+
+    fprintf( stderr, "droiddeck-fsync: disabled (FUTEX_WAIT_BITSET probe failed: ret=%ld errno=%d: %s)\\n",
+             ret, saved_errno, strerror( saved_errno ) );
+    return 0;
 #elif defined(__linux__)
     syscall( __NR_futex_waitv, 0, 0, 0, 0, 0 );
     return getenv( "WINEFSYNC" ) && atoi(getenv( "WINEFSYNC" )) && errno != ENOSYS && errno != EPERM;
