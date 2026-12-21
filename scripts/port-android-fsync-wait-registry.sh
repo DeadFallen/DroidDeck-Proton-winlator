@@ -467,6 +467,24 @@ for old, new in [
     if old not in text:
         raise SystemExit(f"missing ntdll wake callsite: {old}")
     text = text.replace(old, new)
+# Wait-all may speculatively consume resources before discovering that a later
+# object is unavailable. Its rollback must wake any thread already sleeping
+# on a resource that is being restored.
+start, end = function_span(text, "NTSTATUS fsync_wait_objects(")
+wait_body = text[start:end]
+for old, new, label in [
+    ("__atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
+     "__atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );\n                    futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );",
+     "wait-all mutex rollback wake"),
+    ("__sync_fetch_and_add( &semaphore->count, 1 );",
+     "__sync_fetch_and_add( &semaphore->count, 1 );\n                    futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );",
+     "wait-all semaphore rollback wake"),
+    ("__atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );",
+     "__atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );\n                    futex_wake( &event->signaled, INT_MAX, obj->shm_idx );",
+     "wait-all auto-event rollback wake"),
+]:
+    wait_body = replace_once(wait_body, old, new, label)
+text = text[:start] + wait_body + text[end:]
 ntdll.write_text(text, encoding="utf-8")
 
 print("Applied Android FSYNC selective wait registry.")
