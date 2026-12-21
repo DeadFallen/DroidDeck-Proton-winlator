@@ -48,7 +48,7 @@ check_registry() {
   grep -Fq 'obj->shm_idx' "$NTDLL"
   grep -Fq 'futex_wait_multiple( futexes, waitcount, wait_keys,' "$NTDLL"
   grep -Fq 'fallback_waiters' "$NTDLL"
-  grep -Fq 'alert_fd = fd = reply->sync_shm_idx' "$NTDLL_SYNC"
+  grep -Fq 'fd = reply->fsync_shm_idx' "$NTDLL_SYNC"
   grep -Fq "Android FSYNC: upstream shared-futex emulation" "$WINE/../android-patch-application.txt"
   echo "PASS: selective waiter registry lifecycle and object-key wiring"
 }
