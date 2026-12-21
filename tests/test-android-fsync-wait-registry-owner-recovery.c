@@ -120,6 +120,18 @@ static void *sweep_worker(void *unused)
     return NULL;
 }
 
+static void wait_for_orphan_exit(void)
+{
+    uint64_t owner = __atomic_load_n(&registry->slots[orphan_slot].owner, __ATOMIC_ACQUIRE);
+    unsigned int attempt;
+    for (attempt = 0; attempt < 1000000; ++attempt)
+    {
+        if (wine_fsync_waitv_thread_dead(owner)) return;
+        sched_yield();
+    }
+    check(0, "orphan owner TID is fully gone before reaping");
+}
+
 static void run_crash(unsigned int stage, void *(*fn)(void *), const char *label)
 {
     pthread_t thread;
@@ -149,6 +161,7 @@ static void test_reaper_death_takeover(void)
     check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
           "create orphan owner");
     check(!pthread_join(owner, NULL), "join orphan owner");
+    wait_for_orphan_exit();
     __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
     check(!pthread_join(reaper, NULL), "join faulting reaper");
     __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
@@ -178,6 +191,7 @@ static void test_concurrent_sweepers(void)
         check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
               "create concurrent-sweep orphan");
         check(!pthread_join(owner, NULL), "join concurrent-sweep orphan");
+        wait_for_orphan_exit();
         __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
         check(!pthread_join(first, NULL), "join first sweeper");
         check(!pthread_join(second, NULL), "join second sweeper");
