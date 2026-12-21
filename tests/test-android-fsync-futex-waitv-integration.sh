@@ -141,6 +141,8 @@ for restored, wake in (
     if restored not in rollback or wake not in rollback or rollback.index(restored) > rollback.index(wake):
         raise SystemExit("wait-all rollback must wake waiters after restoring each resource")
 for required in (
+    "if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex, __ATOMIC_SEQ_CST ))",
+    "goto userapc;",
     "while ((current = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && current != ~0)",
     "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
     "mutex_rollback[i] = 0;",
@@ -155,6 +157,8 @@ for required in (
 mixed = re.search(r"if\s*\(has_fsync && has_server\)\s*\{(.*?)\}\s*else if", wait_body, re.S)
 if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
     raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
+if wait_body.index("if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex") > wait_body.index("/* Yep, still signaled. Now quick, grab everything. */"):
+    raise SystemExit("wait-all must check a pending APC before consuming resources")
 if "if ((ret = inproc_wait( count, handles, type, alertable, timeout )) != STATUS_NOT_IMPLEMENTED)" not in sync_source or "ret = server_wait(" not in sync_source:
     raise SystemExit("sync.c must route STATUS_NOT_IMPLEMENTED waits to wineserver")
 
