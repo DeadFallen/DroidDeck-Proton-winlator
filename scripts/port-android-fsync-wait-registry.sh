@@ -118,10 +118,18 @@ insert = """    shm_fd = shm_open( shm_name, O_RDWR | O_CREAT | O_EXCL, 0644 );
 
 """
 text = replace_once(text, anchor, insert, "server wait registry creation")
-text = replace_function(
+text = replace_once(
     text,
-    "static void android_fsync_notify_waiters(void)",
-    """static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
+    """static inline int futex_wake( int *addr, int val )
+{
+    return syscall( __NR_futex, addr, 1, val, NULL, 0, 0 );
+}""",
+    """static inline int futex_wake( int *addr, int val )
+{
+    return syscall( __NR_futex, addr, 1, val, NULL, 0, 0 );
+}
+
+static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
 {
     wine_fsync_waitv_wake( waitv_registry, shm_idx, max_wake );
     if (__atomic_load_n( &waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE ))
@@ -131,7 +139,7 @@ text = replace_function(
         syscall( __NR_futex, sequence, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
     }
 }""",
-    "server selective FSYNC notifier",
+    "server selective FSYNC notifier insertion",
 )
 text = text.replace("android_fsync_notify_waiters();", "android_fsync_notify_waiters( shm_idx, INT_MAX );")
 server.write_text(text, encoding="utf-8")
