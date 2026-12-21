@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - android-fsync-wait-registry
+      - fsync-registry-owner-recovery
     paths:
       - ".github/workflows/test-android-fsync-wait-registry.yml"
       - "android-fsync-waitv.h"
