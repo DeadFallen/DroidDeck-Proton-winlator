@@ -153,6 +153,51 @@ print("PASS: all ntdll wait/wake call sites carry the expected FSYNC object keys
 PY
 }
 
+check_probe() {
+  python3 - "$SERVER" "$NTDLL" <<'PY'
+import pathlib
+import sys
+
+server = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+ntdll = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+
+def body(source, signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing function: " + signature)
+    brace = source.find("{", start)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+support = body(server, "int fsync_check_support(void)")
+for token in ("#ifdef __ANDROID__", "FUTEX_WAIT_BITSET", "FUTEX_BITSET_MATCH_ANY",
+              "saved_errno == EAGAIN", "FUTEX_WAIT_BITSET probe passed",
+              "FUTEX_WAIT_BITSET probe failed"):
+    if token not in support:
+        raise SystemExit("Android FSYNC probe missing expected check: " + token)
+if "__NR_futex_waitv" in support.split("#elif defined(__linux__)", 1)[0]:
+    raise SystemExit("Android FSYNC support check still probes futex_waitv")
+
+init = body(ntdll, "void fsync_init( DWORD pid )")
+probe = init.find("syscall( __NR_futex_waitv")
+if probe < 0:
+    raise SystemExit("expected non-Android futex_waitv probe missing")
+guard = init.rfind("#ifndef __ANDROID__", 0, probe)
+close = init.find("#endif", probe)
+if guard < 0 or close < 0:
+    raise SystemExit("ntdll futex_waitv probe is not excluded on Android")
+print("PASS: Android FSYNC checks the ordinary futex operation used by its waiter")
+PY
+  echo "PASS: Android server/ntdll FSYNC capability probes"
+}
+
 check_no_drm() {
   if grep -R -nE 'drmsync_|DRMSYNC_IOCTL|fsync_drm_export_fd|fsync_import_drm_fd|fsync_destroy_drm_handle|fsync_apc_drm_handle' \
       "$WINE/server" "$WINE/dlls/ntdll"; then
@@ -359,6 +404,7 @@ case "$CHECK" in
   no-drm) check_no_drm ;;
   compile) check_compile_helper ;;
   all)
+    check_probe
     check_layout
     check_registry
     check_hooks_server
