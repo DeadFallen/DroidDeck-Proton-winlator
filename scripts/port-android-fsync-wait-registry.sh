@@ -299,7 +299,7 @@ static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake);
 
 """
 prototype_anchor = "#define u64_to_ptr(x) (void *)(uintptr_t)(x)\n"
-prototype = """#ifdef __ANDROID__
+prototype = """struct timespec64;\n#ifdef __ANDROID__
 static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
                                         const uint32_t *keys, const struct timespec64 *end,
                                         clockid_t clock_id );
