@@ -58,8 +58,8 @@ def replace_function(text, signature, new, label):
 text = server.read_text(encoding="utf-8")
 text = replace_once(
     text,
-    '#include "../android/shm_utils/shm_utils.h"\n',
-    '#include "../android/shm_utils/shm_utils.h"\n#include "../android/fsync_waitv.h"\n',
+    '#include "fsync.h"\n',
+    '#include "fsync.h"\n#include "../android/fsync_waitv.h"\n',
     "server shared wait registry include",
 )
 text = replace_once(
@@ -168,8 +168,8 @@ text = replace_once(
 )
 text = replace_once(
     text,
-    '#include "../../../android/shm_utils/shm_utils.h"\n',
-    '#include "../../../android/shm_utils/shm_utils.h"\n#include "../../../android/fsync_waitv.h"\n',
+    '#include "fsync.h"\n',
+    '#include "fsync.h"\n#include "../../../android/fsync_waitv.h"\n',
     "ntdll shared wait registry include",
 )
 text = replace_once(
