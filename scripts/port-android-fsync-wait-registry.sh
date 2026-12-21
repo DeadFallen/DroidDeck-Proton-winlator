@@ -492,6 +492,7 @@ wait_body = replace_once(
     "                    /* Undo only ownership acquired by this attempt. Preserve\\n                     * an abandoned mutex's sentinel when rolling back. */\\n                    if (mutex_rollback[i])\\n                    {\\n                        int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;\\n                        __atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );\\n                        futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );\\n                    }",
     "wait-all mutex ownership-safe rollback",
 )
+for old, new, label in [
     ("__sync_fetch_and_add( &semaphore->count, 1 );",
      "__sync_fetch_and_add( &semaphore->count, 1 );\n                    futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );",
      "wait-all semaphore rollback wake"),
