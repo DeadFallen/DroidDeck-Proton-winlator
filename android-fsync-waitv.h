@@ -160,8 +160,11 @@ static inline int wine_fsync_waitv_thread_dead(uint64_t owner)
     uint32_t pid = (uint32_t)((owner & WINE_FSYNC_WAITV_OWNER_MASK) >> 32);
     uint32_t tid = (uint32_t)owner;
     int saved_errno = errno;
-    int result = syscall(SYS_tgkill, pid, tid, 0);
-    int dead = result == -1 && errno == ESRCH;
+    int result;
+    int dead;
+    do result = syscall(SYS_tgkill, pid, tid, 0);
+    while (result == -1 && errno == EINTR);
+    dead = result == -1 && errno == ESRCH;
     errno = saved_errno;
     return dead;
 }
