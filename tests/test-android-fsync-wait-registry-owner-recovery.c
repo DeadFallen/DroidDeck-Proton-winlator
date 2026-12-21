@@ -193,7 +193,7 @@ static void test_concurrent_sweepers(void)
         check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
               "create concurrent-sweep orphan");
         check(!pthread_join(owner, NULL), "join concurrent-sweep orphan");
-        wait_for_orphan_exit();
+        wait_for_slot_owner_exit(orphan_slot);
         __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
         check(!pthread_join(first, NULL), "join first sweeper");
         check(!pthread_join(second, NULL), "join second sweeper");
