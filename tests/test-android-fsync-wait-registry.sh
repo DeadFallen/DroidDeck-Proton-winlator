@@ -17,3 +17,7 @@ timeout 15s "$TMP/header-test"
 cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
   "$ROOT/tests/test-android-fsync-wait-registry-stress.c" -o "$TMP/stress-test"
 timeout 60s "$TMP/stress-test"
+
+cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
+  "$ROOT/tests/test-android-fsync-waitv-lifecycle.c" -o "$TMP/lifecycle-test"
+timeout 30s "$TMP/lifecycle-test"
