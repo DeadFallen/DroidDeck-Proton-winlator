@@ -53,6 +53,11 @@ def replace_function(text, signature, new, label):
     start, end = function_span(text, signature)
     return text[:start] + new + text[end:]
 
+def patch_function(text, signature, old, new, label):
+    start, end = function_span(text, signature)
+    body = replace_once(text[start:end], old, new, label)
+    return text[:start] + body + text[end:]
+
 # Server mapping: wineserver creates one registry file alongside the normal
 # FSYNC shared-memory file. All clients derive the same name from config_dir.
 text = server.read_text(encoding="utf-8")
@@ -141,7 +146,25 @@ static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
 }""",
     "server selective FSYNC notifier insertion",
 )
-text = text.replace("android_fsync_notify_waiters();", "android_fsync_notify_waiters( shm_idx, INT_MAX );")
+text = patch_function(
+    text,
+    "void fsync_set_event( unsigned int shm_idx )",
+    """    if (!__atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST ))
+        futex_wake( &event->signaled, INT_MAX );""",
+    """    if (!__atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST ))
+    {
+        futex_wake( &event->signaled, INT_MAX );
+        android_fsync_notify_waiters( shm_idx, INT_MAX );
+    }""",
+    "server event selective notification",
+)
+text = patch_function(
+    text,
+    "void fsync_abandon_mutex( unsigned int shm_idx, thread_id_t tid )",
+    "    futex_wake( &mutex->tid, INT_MAX );",
+    "    futex_wake( &mutex->tid, INT_MAX );\n    android_fsync_notify_waiters( shm_idx, INT_MAX );",
+    "server abandoned mutex selective notification",
+)
 server.write_text(text, encoding="utf-8")
 
 # Ntdll maps the same registry and carries each object's shared-memory index
