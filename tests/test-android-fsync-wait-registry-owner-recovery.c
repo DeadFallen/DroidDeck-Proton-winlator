@@ -8,21 +8,41 @@ static void wine_fsync_waitv_test_hook(unsigned int stage);
 #include <sys/mman.h>
 
 static unsigned int injected_stage;
+static struct wine_fsync_waitv_registry *registry;
+static unsigned int orphan_slot;
+static volatile int sweep_start;
+
 static void wine_fsync_waitv_test_hook(unsigned int stage)
 {
     if (stage == injected_stage) pthread_exit(NULL);
 }
-static struct wine_fsync_waitv_registry *registry;
+
 static void check(int ok, const char *what)
 {
     if (!ok) { fprintf(stderr, "FAIL: %s errno=%d\n", what, errno); exit(1); }
 }
+
+static void verify_clean(const char *label)
+{
+    unsigned int i;
+    for (i = 0; i < WINE_FSYNC_WAITV_SLOTS; ++i)
+        check(__atomic_load_n(&registry->slots[i].owner, __ATOMIC_ACQUIRE) == 0, label);
+    for (i = 0; i < WINE_FSYNC_WAITV_WORDS; ++i)
+        check(__atomic_load_n(&registry->used[i], __ATOMIC_ACQUIRE) == 0,
+              "reaper clears used bitmap");
+    for (i = 0; i < WINE_FSYNC_WAITV_BUCKETS; ++i)
+        for (unsigned int word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+            check(__atomic_load_n(&registry->buckets[i].slots[word], __ATOMIC_ACQUIRE) == 0,
+                  "reaper clears bucket membership");
+}
+
 static void *allocate_then_exit(void *unused)
 {
     (void)unused;
     (void)wine_fsync_waitv_allocate(registry);
     return NULL;
 }
+
 static void *release_then_exit(void *unused)
 {
     int slot;
@@ -32,20 +52,40 @@ static void *release_then_exit(void *unused)
     wine_fsync_waitv_release(registry, (unsigned int)slot);
     return NULL;
 }
+
+/* Leave a fully registered slot behind, then let its owning thread die. */
+static void *register_orphan_then_exit(void *unused)
+{
+    uint32_t key = 0x13579bdu;
+    int slot;
+    (void)unused;
+    slot = wine_fsync_waitv_allocate(registry);
+    if (slot < 0) return (void *)1;
+    orphan_slot = (unsigned int)slot;
+    __atomic_store_n(&registry->slots[slot].keys[0], key, __ATOMIC_RELAXED);
+    __atomic_store_n(&registry->slots[slot].count, 1, __ATOMIC_RELEASE);
+    __atomic_or_fetch(&registry->buckets[wine_fsync_waitv_bucket_for(key)].slots[slot >> 6],
+                      1ull << (slot & 63), __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static void *sweep_worker(void *unused)
+{
+    (void)unused;
+    while (!__atomic_load_n(&sweep_start, __ATOMIC_ACQUIRE)) sched_yield();
+    wine_fsync_waitv_sweep_dead(registry);
+    return NULL;
+}
+
 static void run_crash(unsigned int stage, void *(*fn)(void *), const char *label)
 {
     pthread_t thread;
-    unsigned int i;
     injected_stage = stage;
     check(!pthread_create(&thread, NULL, fn, NULL), "create fault thread");
     check(!pthread_join(thread, NULL), "join fault thread");
     injected_stage = 0;
     wine_fsync_waitv_sweep_dead(registry);
-    for (i = 0; i < WINE_FSYNC_WAITV_SLOTS; ++i)
-        check(__atomic_load_n(&registry->slots[i].owner, __ATOMIC_ACQUIRE) == 0, label);
-    for (i = 0; i < WINE_FSYNC_WAITV_WORDS; ++i)
-        check(__atomic_load_n(&registry->used[i], __ATOMIC_ACQUIRE) == 0,
-              "reaper clears used bitmap");
+    verify_clean(label);
     {
         int slot = wine_fsync_waitv_allocate(registry);
         check(slot >= 0, "reclaimed slot can be reused");
@@ -53,6 +93,49 @@ static void run_crash(unsigned int stage, void *(*fn)(void *), const char *label
     }
     wine_fsync_waitv_registry_init(registry);
 }
+
+static void test_reaper_death_takeover(void)
+{
+    pthread_t owner, reaper;
+    injected_stage = 0;
+    check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
+          "create orphan owner");
+    check(!pthread_join(owner, NULL), "join orphan owner");
+    injected_stage = WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED;
+    check(!pthread_create(&reaper, NULL, (void *(*)(void *))sweep_worker, NULL),
+          "create faulting reaper");
+    __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
+    check(!pthread_join(reaper, NULL), "join faulting reaper");
+    __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+    injected_stage = 0;
+    check(__atomic_load_n(&registry->slots[orphan_slot].owner, __ATOMIC_ACQUIRE) != 0,
+          "dead reaper leaves a recoverable releasing owner");
+    wine_fsync_waitv_sweep_dead(registry);
+    verify_clean("dead reaper takeover clears slot");
+}
+
+static void test_concurrent_sweepers(void)
+{
+    unsigned int round;
+    for (round = 0; round < 100; ++round)
+    {
+        pthread_t owner, first, second;
+        injected_stage = 0;
+        check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
+              "create concurrent-sweep orphan");
+        check(!pthread_join(owner, NULL), "join concurrent-sweep orphan");
+        __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+        check(!pthread_create(&first, NULL, sweep_worker, NULL), "create first sweeper");
+        check(!pthread_create(&second, NULL, sweep_worker, NULL), "create second sweeper");
+        __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
+        check(!pthread_join(first, NULL), "join first sweeper");
+        check(!pthread_join(second, NULL), "join second sweeper");
+        __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+        verify_clean("concurrent sweepers leave registry clean");
+        wine_fsync_waitv_registry_init(registry);
+    }
+}
+
 int main(void)
 {
     registry = mmap(NULL, sizeof(*registry), PROT_READ | PROT_WRITE,
@@ -65,6 +148,8 @@ int main(void)
               "dead releaser claim is reclaimed");
     run_crash(WINE_FSYNC_WAITV_TEST_USED_CLEARED, release_then_exit,
               "dead cleaner after used clear is reclaimed");
-    puts("Android FSYNC owner recovery fault injection: PASS");
+    test_reaper_death_takeover();
+    test_concurrent_sweepers();
+    puts("Android FSYNC owner recovery and concurrent reaper tests: PASS");
     return 0;
 }
