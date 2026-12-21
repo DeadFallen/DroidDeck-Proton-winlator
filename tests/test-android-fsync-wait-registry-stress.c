@@ -168,6 +168,8 @@ static void test_concurrent_wait_wake(void)
         }
         check(attempt < 10000, "all concurrent waiters register before notification");
 
+        for (i = 0; i < WAITERS; ++i)
+            __atomic_store_n(&state->words[i][0], 1, __ATOMIC_SEQ_CST);
         __atomic_store_n(&state->notify_round, round, __ATOMIC_RELEASE);
         wait_until(&state->notifier_done, round * NOTIFIERS,
                    "all concurrent notifiers complete");
