@@ -4,11 +4,13 @@ on:
   push:
     branches:
       - android-fsync-wait-registry
+      - fsync-registry-concurrency-tests
     paths:
       - ".github/workflows/test-android-fsync-wait-registry.yml"
       - "android-fsync-waitv.h"
       - "tests/android-fsync-wait-registry-prototype.c"
       - "tests/test-android-fsync-wait-registry-header.c"
+      - "tests/test-android-fsync-wait-registry-stress.c"
       - "tests/test-android-fsync-wait-registry.sh"
       - "tests/android-fsync-futex-waitv-prototype.c"
       - "tests/test-android-fsync-futex-waitv.c"
