@@ -110,7 +110,7 @@ def calls(name):
 
 if len(calls("futex_wait_multiple")) != 4:
     raise SystemExit("ntdll futex_wait_multiple declaration/call-site count mismatch")
-if len(calls("futex_wake")) != 5:
+if len(calls("futex_wake")) != 8:
     raise SystemExit("ntdll futex_wake declaration/call-site count mismatch")
 if len(calls("do_single_wait")) != 3:
     raise SystemExit("ntdll do_single_wait declaration/call-site count mismatch")
@@ -131,6 +131,17 @@ def function_body(signature):
     raise SystemExit("unterminated function: " + signature)
 
 wait_body = function_body("NTSTATUS fsync_wait_objects(")
+rollback = wait_body.split("tooslow:", 1)[1] if "tooslow:" in wait_body else ""
+for restored, wake in (
+    ("__atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
+     "futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );"),
+    ("__sync_fetch_and_add( &semaphore->count, 1 );",
+     "futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );"),
+    ("__atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );",
+     "futex_wake( &event->signaled, INT_MAX, obj->shm_idx );"),
+):
+    if restored not in rollback or wake not in rollback or rollback.index(restored) > rollback.index(wake):
+        raise SystemExit("wait-all rollback must wake waiters after restoring each resource")
 mixed = re.search(r"if\s*\(has_fsync && has_server\)\s*\{(.*?)\}\s*else if", wait_body, re.S)
 if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
     raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
