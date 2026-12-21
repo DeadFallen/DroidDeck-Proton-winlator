@@ -9,6 +9,8 @@ on:
       - ".github/workflows/test-android-fsync-wait-registry.yml"
       - "android-fsync-waitv.h"
       - "scripts/port-android-fsync-wait-registry.sh"
+      - "tests/test-android-fsync-futex-waitv-integration.sh"
+      - "android-patch-application.txt"
       - "tests/test-android-fsync-wait-all-rollback.c"
       - "tests/android-fsync-wait-registry-prototype.c"
       - "tests/test-android-fsync-wait-registry-header.c"
@@ -40,3 +42,13 @@ jobs:
 
       - name: Run shared-sequence baseline tests
         run: bash tests/test-android-fsync-futex-waitv.sh
+
+      - name: Fetch pinned Wine source and apply Android FSYNC patch
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/The412Banner/proton-wine.git wine
+          git -C wine fetch --depth 1 origin d234818bb65b8dd15b5225025cc4f38839543b07
+          git -C wine checkout --detach d234818bb65b8dd15b5225025cc4f38839543b07
+          bash scripts/port-android-fsync-wait-registry.sh "$GITHUB_WORKSPACE/wine"
+
+      - name: Validate patched Wine FSYNC integration
+        run: bash tests/test-android-fsync-futex-waitv-integration.sh all "$GITHUB_WORKSPACE/wine"
