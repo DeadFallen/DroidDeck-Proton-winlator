@@ -426,7 +426,7 @@ wait_body = replace_once(
 )
 wait_body = replace_once(
     wait_body,
-    "                    /* HACK: This won't do the right thing with abandoned\n                     * mutexes, but fixing it is probably more trouble than it's worth. */\n                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
+    "                    /* HACK: This won't do the right thing with abandoned\n                     * mutexes, but fixing it is probably more trouble than\n                     * it's worth. */\n                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
     "                    /* Undo only ownership acquired by this attempt. Preserve\n                     * an abandoned mutex's sentinel when rolling back. */\n                    if (mutex_rollback[i])\n                    {\n                        int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;\n                        __atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );\n                        futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );\n                    }",
     "wait-all mutex ownership-safe rollback",
 )
