@@ -286,13 +286,8 @@ static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
 }
 #endif
 """
-start = text.find("#ifdef __ANDROID__\nstatic uint32_t *android_fsync_waitv_sequence")
-if start < 0:
-    raise SystemExit("ntdll old global-sequence helper block not found")
-end = text.find("\n#endif", start)
-if end < 0:
-    raise SystemExit("ntdll old global-sequence helper block is unterminated")
-text = text[:start] + registry_helpers + text[end + len("\n#endif"):]
+start, end = function_span(text, "static void *get_shm( unsigned int idx )")
+text = text[:end] + "\n\n" + registry_helpers + text[end:]
 
 # Forward declarations are needed because the futex wrappers precede get_shm().
 prototype = """#ifdef __ANDROID__
@@ -303,24 +298,16 @@ static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake);
 #endif
 
 """
-old_prototype = """#ifdef __ANDROID__
-static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
-                                        const struct timespec64 *end, clockid_t clock_id );
-static void android_fsync_notify_waiters(void);
-#endif
-
-"""
-new_prototype = """#ifdef __ANDROID__
+prototype_anchor = "#define u64_to_ptr(x) (void *)(uintptr_t)(x)\n"
+prototype = """#ifdef __ANDROID__
 static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
                                         const uint32_t *keys, const struct timespec64 *end,
                                         clockid_t clock_id );
 static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake);
 #endif
-
 """
-if old_prototype not in text:
-    raise SystemExit("old Android FSYNC forward declarations not found")
-text = text.replace(old_prototype, new_prototype, 1)
+text = replace_once(text, prototype_anchor, prototype_anchor + "\n" + prototype,
+                    "ntdll Android FSYNC forward declarations")
 
 new_wait_multiple = """static inline int futex_wait_multiple( const struct futex_waitv *futexes, int count,
         const uint32_t *keys, const struct timespec64 *end, clockid_t clock_id )
