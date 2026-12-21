@@ -478,7 +478,7 @@ wait_body = text[start:end]
 wait_body = replace_once(
     wait_body,
     "            /* Yep, still signaled. Now quick, grab everything. */",
-    "            if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex, __ATOMIC_SEQ_CST ))\\n                goto userapc;\\n\\n            /* Yep, still signaled. Now quick, grab everything. */",
+    "            if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex, __ATOMIC_SEQ_CST ))\n                goto userapc;\n\n            /* Yep, still signaled. Now quick, grab everything. */",
     "wait-all APC priority before resource acquisition",
 )
 # An abandoned mutex is signaled for wait-all just like a free mutex. Waiting
@@ -493,26 +493,26 @@ wait_body = replace_once(
 # owned recursively by the current thread must not be released on rollback.
 wait_body = replace_once(
     wait_body,
-    "        NTSTATUS status = STATUS_SUCCESS;\\n        int current;",
-    "        NTSTATUS status = STATUS_SUCCESS;\\n        int current;\\n        /* 0: not acquired here, 1: normal, 2: abandoned. */\\n        unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
+    "        NTSTATUS status = STATUS_SUCCESS;\n        int current;",
+    "        NTSTATUS status = STATUS_SUCCESS;\n        int current;\n        /* 0: not acquired here, 1: normal, 2: abandoned. */\n        unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
     "wait-all mutex rollback state",
 )
 wait_body = replace_once(
     wait_body,
-    "                    struct mutex *mutex = obj->shm;\\n                    int tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );",
-    "                    struct mutex *mutex = obj->shm;\\n                    int tid;\\n                    mutex_rollback[i] = 0;\\n                    tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );",
+    "                    struct mutex *mutex = obj->shm;\n                    int tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );",
+    "                    struct mutex *mutex = obj->shm;\n                    int tid;\n                    mutex_rollback[i] = 0;\n                    tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );",
     "wait-all mutex rollback state reset",
 )
 wait_body = replace_once(
     wait_body,
-    "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\\n                        goto tooslow;\\n                    if (tid == ~0)",
-    "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\\n                        goto tooslow;\\n                    mutex_rollback[i] = (tid == ~0) ? 2 : 1;\\n                    if (tid == ~0)",
+    "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\n                        goto tooslow;\n                    if (tid == ~0)",
+    "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\n                        goto tooslow;\n                    mutex_rollback[i] = (tid == ~0) ? 2 : 1;\n                    if (tid == ~0)",
     "wait-all mutex acquisition tracking",
 )
 wait_body = replace_once(
     wait_body,
-    "                    /* HACK: This won't do the right thing with abandoned\\n                     * mutexes, but fixing it is probably more trouble than it's worth. */\\n                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
-    "                    /* Undo only ownership acquired by this attempt. Preserve\\n                     * an abandoned mutex's sentinel when rolling back. */\\n                    if (mutex_rollback[i])\\n                    {\\n                        int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;\\n                        __atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );\\n                        futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );\\n                    }",
+    "                    /* HACK: This won't do the right thing with abandoned\n                     * mutexes, but fixing it is probably more trouble than it's worth. */\n                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
+    "                    /* Undo only ownership acquired by this attempt. Preserve\n                     * an abandoned mutex's sentinel when rolling back. */\n                    if (mutex_rollback[i])\n                    {\n                        int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;\n                        __atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );\n                        futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );\n                    }",
     "wait-all mutex ownership-safe rollback",
 )
 for old, new, label in [
