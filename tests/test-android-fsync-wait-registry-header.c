@@ -61,6 +61,30 @@ static int all_registered(struct wine_fsync_waitv_registry *registry, unsigned i
     return found == count;
 }
 
+static void test_no_key_fallback(struct shared_test *shared)
+{
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->words[0][0], 0, 1001 },
+        { &shared->words[0][1], 0, WINE_FSYNC_WAITV_NO_KEY }
+    };
+    int result;
+    unsigned int i;
+
+    __atomic_store_n(&shared->words[0][0], 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&shared->words[0][1], 0, __ATOMIC_SEQ_CST);
+    errno = 0;
+    result = wine_fsync_waitv_wait(&shared->registry, entries, 2, NULL, CLOCK_MONOTONIC);
+    check(result == -1 && errno == ENOTSUP,
+          "multi-object wait with an unkeyed APC entry requests sequence fallback");
+    for (i = 0; i < WINE_FSYNC_WAITV_WORDS; ++i)
+        check(__atomic_load_n(&shared->registry.used[i], __ATOMIC_ACQUIRE) == 0,
+              "unkeyed fallback does not leak a registry slot");
+
+    entries[0].key = WINE_FSYNC_WAITV_NO_KEY;
+    result = wine_fsync_waitv_wait(&shared->registry, entries, 1, NULL, CLOCK_MONOTONIC);
+    check(result == 0, "single-object wait-all path checks state without requiring a key");
+}
+
 static void test_timeout_and_early_state(struct shared_test *shared)
 {
     struct wine_fsync_waitv_entry entries[2] = {
@@ -467,6 +491,7 @@ int main(void)
                                       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     check(shared != MAP_FAILED, "shared mmap");
     wine_fsync_waitv_registry_init(&shared->registry);
+    test_no_key_fallback(shared);
     test_timeout_and_early_state(shared);
     test_selective_wake(shared);
     test_slot_reuse(shared);
