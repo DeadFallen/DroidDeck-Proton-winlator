@@ -472,6 +472,15 @@ for old, new in [
 # on a resource that is being restored.
 start, end = function_span(text, "NTSTATUS fsync_wait_objects(")
 wait_body = text[start:end]
+# Alertable wait-all must give an already-pending APC priority before it
+# starts consuming resources. do_single_wait() checks APC while blocking,
+# but an APC can arrive after the final sequential wait has returned.
+wait_body = replace_once(
+    wait_body,
+    "            /* Yep, still signaled. Now quick, grab everything. */",
+    "            if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex, __ATOMIC_SEQ_CST ))\\n                goto userapc;\\n\\n            /* Yep, still signaled. Now quick, grab everything. */",
+    "wait-all APC priority before resource acquisition",
+)
 # An abandoned mutex is signaled for wait-all just like a free mutex. Waiting
 # on the already-present ~0 sentinel would otherwise sleep forever.
 wait_body = replace_once(
