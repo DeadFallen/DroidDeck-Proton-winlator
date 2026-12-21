@@ -36,20 +36,26 @@ check_layout() {
 }
 
 check_registry() {
-  grep -Fq 'wine_fsync_waitv_registry_init' "$SERVER"
-  grep -Fq 'waitv_shm_name' "$SERVER"
-  grep -Fq 'wine_fsync_waitv_registry_valid' "$NTDLL"
-  grep -Fq 'waitv_shm_name' "$NTDLL"
-  grep -Fq 'wine_fsync_waitv_wait' "$NTDLL"
-  grep -Fq 'wine_fsync_waitv_wake' "$SERVER"
-  grep -Fq 'wine_fsync_waitv_wake' "$NTDLL"
-  grep -Fq 'unsigned int shm_idx;' "$NTDLL"
-  grep -Fq 'wait_keys[MAXIMUM_WAIT_OBJECTS + 1]' "$NTDLL"
-  grep -Fq 'obj->shm_idx' "$NTDLL"
-  grep -Fq 'futex_wait_multiple( futexes, waitcount, wait_keys,' "$NTDLL"
-  grep -Fq 'fallback_waiters' "$NTDLL"
-  grep -Fq 'fd = reply->fsync_shm_idx' "$NTDLL_SYNC"
-  grep -Fq "Android FSYNC: upstream shared-futex emulation" "$WINE/../android-patch-application.txt"
+  local file pattern
+  for pair in \
+    "$SERVER|wine_fsync_waitv_registry_init" \
+    "$SERVER|waitv_shm_name" \
+    "$NTDLL|wine_fsync_waitv_registry_valid" \
+    "$NTDLL|waitv_shm_name" \
+    "$NTDLL|wine_fsync_waitv_wait" \
+    "$SERVER|wine_fsync_waitv_wake" \
+    "$NTDLL|wine_fsync_waitv_wake" \
+    "$NTDLL|unsigned int shm_idx;" \
+    "$NTDLL|wait_keys[MAXIMUM_WAIT_OBJECTS + 1]" \
+    "$NTDLL|obj->shm_idx" \
+    "$NTDLL|futex_wait_multiple( futexes, waitcount, wait_keys," \
+    "$NTDLL|fallback_waiters" \
+    "$NTDLL_SYNC|fd = reply->fsync_shm_idx" \
+    "$WINE/../android-patch-application.txt|Android FSYNC: upstream shared-futex emulation"; do
+    file="${pair%%|*}"
+    pattern="${pair#*|}"
+    grep -Fq "$pattern" "$file" || { echo "missing registry integration marker '$pattern' in $file" >&2; exit 1; }
+  done
   echo "PASS: selective waiter registry lifecycle and object-key wiring"
 }
 
