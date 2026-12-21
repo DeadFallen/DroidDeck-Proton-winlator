@@ -182,6 +182,9 @@ static void test_concurrent_wait_wake(void)
         }
     }
 
+    /* Release notifier threads from the final round's barrier before joining. */
+    __atomic_store_n(&state->notify_round, ROUNDS + 1, __ATOMIC_RELEASE);
+
     for (i = 0; i < WAITERS; ++i)
         check(!pthread_join(waiters[i], NULL), "join concurrent waiter");
     for (i = 0; i < NOTIFIERS; ++i)
