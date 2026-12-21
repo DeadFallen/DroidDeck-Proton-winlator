@@ -13,3 +13,7 @@ timeout 15s "$TMP/prototype"
 cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
   "$ROOT/tests/test-android-fsync-wait-registry-header.c" -o "$TMP/header-test"
 timeout 15s "$TMP/header-test"
+
+cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
+  "$ROOT/tests/test-android-fsync-wait-registry-owner-recovery.c" -o "$TMP/owner-recovery-test"
+timeout 15s "$TMP/owner-recovery-test"
