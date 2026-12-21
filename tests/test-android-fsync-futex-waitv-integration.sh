@@ -396,6 +396,7 @@ PY
   echo "PASS: extracted Wine Android futex helper compiles and APC fallback executes"
 }
 case "$CHECK" in
+  probe) check_probe ;;
   layout) check_layout ;;
   registry) check_registry ;;
   hooks|hooks-server) check_hooks_server ;;
