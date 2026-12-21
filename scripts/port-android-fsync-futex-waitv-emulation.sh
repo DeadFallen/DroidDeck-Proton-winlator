@@ -184,7 +184,7 @@ text = replace_once(text, "    int shm_idx;\n    int *shm;\n", "    int shm_idx 
 text = replace_once(
     text,
     "#include <stdint.h>\n",
-    "#include <stdint.h>\n#include <string.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#include \"../android/shm_utils/shm_utils.h\"\n#endif\n",
+    "#include <stdint.h>\n#include <string.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#endif\n",
     "server FSYNC Android includes",
 )
 new_support = """int fsync_check_support(void)
@@ -292,7 +292,7 @@ text = replace_once(
 text = replace_once(
     text,
     "#include <stdint.h>\n",
-    "#include <stdint.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#include \"../../../android/shm_utils/shm_utils.h\"\n#endif\n",
+    "#include <stdint.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#endif\n",
     "ntdll FSYNC Android includes",
 )
 
