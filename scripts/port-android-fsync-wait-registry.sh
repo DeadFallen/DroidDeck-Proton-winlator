@@ -141,7 +141,7 @@ static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
     {
         uint32_t *sequence = get_shm( 0 );
         __atomic_add_fetch( sequence, 1, __ATOMIC_RELEASE );
-        syscall( __NR_futex, sequence, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
+        syscall( __NR_futex, sequence, 1, INT_MAX, NULL, NULL, 0 );
     }
 }""",
     "server selective FSYNC notifier insertion",
