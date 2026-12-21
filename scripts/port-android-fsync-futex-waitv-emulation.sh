@@ -131,7 +131,7 @@ drm_block = """                if (do_fsync())
                 }
                 else
 """
-plain_block = """                if (do_fsync()) data->alert_fd = fd = reply->sync_shm_idx;
+plain_block = """                if (do_fsync()) fd = reply->fsync_shm_idx;
                 else
 """
 if drm_block in text:
