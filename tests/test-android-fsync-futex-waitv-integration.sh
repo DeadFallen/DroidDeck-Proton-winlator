@@ -133,8 +133,6 @@ def function_body(signature):
 wait_body = function_body("NTSTATUS fsync_wait_objects(")
 rollback = wait_body.split("tooslow:", 1)[1] if "tooslow:" in wait_body else ""
 for restored, wake in (
-    ("__atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
-     "futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );"),
     ("__sync_fetch_and_add( &semaphore->count, 1 );",
      "futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );"),
     ("__atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );",
@@ -142,6 +140,16 @@ for restored, wake in (
 ):
     if restored not in rollback or wake not in rollback or rollback.index(restored) > rollback.index(wake):
         raise SystemExit("wait-all rollback must wake waiters after restoring each resource")
+for required in (
+    "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
+    "mutex_rollback[i] = (tid == ~0) ? 2 : 1;",
+    "if (mutex_rollback[i])",
+    "int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;",
+    "__atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );",
+    "futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );",
+):
+    if required not in wait_body:
+        raise SystemExit("wait-all mutex rollback loses prior ownership state: " + required)
 mixed = re.search(r"if\s*\(has_fsync && has_server\)\s*\{(.*?)\}\s*else if", wait_body, re.S)
 if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
     raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
