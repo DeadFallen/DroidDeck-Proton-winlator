@@ -141,6 +141,7 @@ for restored, wake in (
     if restored not in rollback or wake not in rollback or rollback.index(restored) > rollback.index(wake):
         raise SystemExit("wait-all rollback must wake waiters after restoring each resource")
 for required in (
+    "while ((current = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && current != ~0)",
     "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
     "mutex_rollback[i] = 0;",
     "mutex_rollback[i] = (tid == ~0) ? 2 : 1;",
