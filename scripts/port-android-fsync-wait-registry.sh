@@ -482,6 +482,12 @@ wait_body = replace_once(
 )
 wait_body = replace_once(
     wait_body,
+    "                    struct mutex *mutex = obj->shm;\\n                    int tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );",
+    "                    struct mutex *mutex = obj->shm;\\n                    int tid;\\n                    mutex_rollback[i] = 0;\\n                    tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );",
+    "wait-all mutex rollback state reset",
+)
+wait_body = replace_once(
+    wait_body,
     "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\\n                        goto tooslow;\\n                    if (tid == ~0)",
     "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\\n                        goto tooslow;\\n                    mutex_rollback[i] = (tid == ~0) ? 2 : 1;\\n                    if (tid == ~0)",
     "wait-all mutex acquisition tracking",
