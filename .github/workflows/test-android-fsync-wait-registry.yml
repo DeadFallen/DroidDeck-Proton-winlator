@@ -11,6 +11,7 @@ on:
       - "tests/android-fsync-wait-registry-prototype.c"
       - "tests/test-android-fsync-wait-registry-header.c"
       - "tests/test-android-fsync-wait-registry-stress.c"
+      - "tests/test-android-fsync-waitv-lifecycle.c"
       - "tests/test-android-fsync-wait-registry.sh"
       - "tests/android-fsync-futex-waitv-prototype.c"
       - "tests/test-android-fsync-futex-waitv.c"
