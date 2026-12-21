@@ -109,6 +109,15 @@ static inline int wine_fsync_waitv_changed(const struct wine_fsync_waitv_entry *
     return -1;
 }
 
+#define WINE_FSYNC_WAITV_OWNER_RELEASING (UINT64_C(1) << 63)
+#define WINE_FSYNC_WAITV_OWNER_MASK      (~WINE_FSYNC_WAITV_OWNER_RELEASING)
+#define WINE_FSYNC_WAITV_TEST_ALLOC_CLAIMED 1u
+#define WINE_FSYNC_WAITV_TEST_RELEASE_CLAIMED 2u
+#define WINE_FSYNC_WAITV_TEST_USED_CLEARED 3u
+#ifndef WINE_FSYNC_WAITV_TEST_HOOK
+#define WINE_FSYNC_WAITV_TEST_HOOK(stage) ((void)0)
+#endif
+
 static inline void wine_fsync_waitv_unregister(struct wine_fsync_waitv_registry *registry,
                                                 unsigned int slot_index,
                                                 const uint32_t *keys,
@@ -116,7 +125,6 @@ static inline void wine_fsync_waitv_unregister(struct wine_fsync_waitv_registry 
 {
     uint64_t bit = 1ull << (slot_index & 63);
     unsigned int i, j;
-
     for (i = 0; i < count; ++i)
     {
         uint32_t bucket = wine_fsync_waitv_bucket_for(keys[i]);
@@ -128,91 +136,87 @@ static inline void wine_fsync_waitv_unregister(struct wine_fsync_waitv_registry 
     }
 }
 
-static inline void wine_fsync_waitv_release(struct wine_fsync_waitv_registry *registry,
-                                             unsigned int slot_index)
+static inline void wine_fsync_waitv_cleanup_claimed(struct wine_fsync_waitv_registry *registry,
+                                                     unsigned int slot_index)
 {
     struct wine_fsync_waitv_slot *slot = &registry->slots[slot_index];
-    uint64_t owner = __atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE);
     uint32_t keys[WINE_FSYNC_WAITV_KEYS], count, i;
-
-    if (!owner || !__atomic_compare_exchange_n(&slot->owner, &owner, 0, 0,
-                                                __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-        return;
-
-    count = __atomic_load_n(&slot->count, __ATOMIC_RELAXED);
+    count = __atomic_load_n(&slot->count, __ATOMIC_ACQUIRE);
     if (count > WINE_FSYNC_WAITV_KEYS) count = WINE_FSYNC_WAITV_KEYS;
     for (i = 0; i < count; ++i)
         keys[i] = __atomic_load_n(&slot->keys[i], __ATOMIC_RELAXED);
-
     wine_fsync_waitv_unregister(registry, slot_index, keys, count);
     __atomic_store_n(&slot->count, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&slot->futex_word, 0, __ATOMIC_RELEASE);
     __atomic_and_fetch(&registry->used[slot_index >> 6],
                        ~(1ull << (slot_index & 63)), __ATOMIC_RELEASE);
+    WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_USED_CLEARED);
+    __atomic_store_n(&slot->owner, 0, __ATOMIC_RELEASE);
+}
+
+static inline int wine_fsync_waitv_thread_dead(uint64_t owner)
+{
+    uint32_t pid = (uint32_t)((owner & WINE_FSYNC_WAITV_OWNER_MASK) >> 32);
+    uint32_t tid = (uint32_t)owner;
+    int saved_errno = errno;
+    int result = syscall(SYS_tgkill, pid, tid, 0);
+    int dead = result == -1 && errno == ESRCH;
+    errno = saved_errno;
+    return dead;
 }
 
 static inline void wine_fsync_waitv_sweep_dead(struct wine_fsync_waitv_registry *registry)
 {
-    unsigned int word;
-
-    for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+    unsigned int index;
+    uint64_t reaper = wine_fsync_waitv_owner() | WINE_FSYNC_WAITV_OWNER_RELEASING;
+    for (index = 0; index < WINE_FSYNC_WAITV_SLOTS; ++index)
     {
-        uint64_t used = __atomic_load_n(&registry->used[word], __ATOMIC_ACQUIRE);
-        while (used)
-        {
-            unsigned int bit = (unsigned int)__builtin_ctzll(used);
-            unsigned int index = word * 64 + bit;
-            struct wine_fsync_waitv_slot *slot = &registry->slots[index];
-            uint64_t owner = __atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE);
-            used &= used - 1;
-
-            if (owner)
-            {
-                uint32_t pid = (uint32_t)(owner >> 32);
-                uint32_t tid = (uint32_t)owner;
-                int saved_errno = errno;
-                int result = syscall(SYS_tgkill, pid, tid, 0);
-                int dead = result == -1 && errno == ESRCH;
-                errno = saved_errno;
-                if (dead) wine_fsync_waitv_release(registry, index);
-            }
-        }
+        struct wine_fsync_waitv_slot *slot = &registry->slots[index];
+        uint64_t owner = __atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE);
+        if (!owner || !wine_fsync_waitv_thread_dead(owner)) continue;
+        if (__atomic_compare_exchange_n(&slot->owner, &owner, reaper, 0,
+                                        __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+            wine_fsync_waitv_cleanup_claimed(registry, index);
     }
+}
+
+static inline void wine_fsync_waitv_release(struct wine_fsync_waitv_registry *registry,
+                                             unsigned int slot_index)
+{
+    struct wine_fsync_waitv_slot *slot = &registry->slots[slot_index];
+    uint64_t owner = wine_fsync_waitv_owner();
+    if (!__atomic_compare_exchange_n(&slot->owner, &owner,
+                                     owner | WINE_FSYNC_WAITV_OWNER_RELEASING, 0,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+        return;
+    WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_RELEASE_CLAIMED);
+    wine_fsync_waitv_cleanup_claimed(registry, slot_index);
 }
 
 static inline int wine_fsync_waitv_allocate(struct wine_fsync_waitv_registry *registry)
 {
-    unsigned int word;
-
+    unsigned int index;
+    uint64_t owner = wine_fsync_waitv_owner();
 retry:
-    for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+    for (index = 0; index < WINE_FSYNC_WAITV_SLOTS; ++index)
     {
-        uint64_t used = __atomic_load_n(&registry->used[word], __ATOMIC_RELAXED);
-        while (~used)
-        {
-            unsigned int bit = (unsigned int)__builtin_ctzll(~used);
-            if (__atomic_compare_exchange_n(&registry->used[word], &used,
-                                            used | (1ull << bit), 0,
-                                            __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-            {
-                unsigned int index = word * 64 + bit;
-                struct wine_fsync_waitv_slot *slot = &registry->slots[index];
-                uint32_t generation = (__atomic_add_fetch(&registry->generation, 1,
-                                                            __ATOMIC_RELAXED) & 0x7fffffffu);
-                if (!generation) generation = 1;
-                __atomic_store_n(&slot->futex_word, generation << 1, __ATOMIC_RELAXED);
-                __atomic_store_n(&slot->count, 0, __ATOMIC_RELAXED);
-                __atomic_store_n(&slot->owner, wine_fsync_waitv_owner(), __ATOMIC_RELEASE);
-                return (int)index;
-            }
-        }
+        struct wine_fsync_waitv_slot *slot = &registry->slots[index];
+        uint64_t free_owner = 0;
+        uint32_t generation;
+        if (!__atomic_compare_exchange_n(&slot->owner, &free_owner, owner, 0,
+                                          __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+            continue;
+        WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_ALLOC_CLAIMED);
+        generation = __atomic_add_fetch(&registry->generation, 1, __ATOMIC_RELAXED) & 0x7fffffffu;
+        if (!generation) generation = 1;
+        __atomic_store_n(&slot->futex_word, generation << 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&slot->count, 0, __ATOMIC_RELAXED);
+        __atomic_or_fetch(&registry->used[index >> 6], 1ull << (index & 63), __ATOMIC_RELEASE);
+        return (int)index;
     }
-
     wine_fsync_waitv_sweep_dead(registry);
-    for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
-        if (__atomic_load_n(&registry->used[word], __ATOMIC_RELAXED) != UINT64_MAX)
-            goto retry;
-
+    for (index = 0; index < WINE_FSYNC_WAITV_SLOTS; ++index)
+        if (!__atomic_load_n(&registry->slots[index].owner, __ATOMIC_ACQUIRE)) goto retry;
     errno = ENOSPC;
     return -1;
 }
@@ -241,7 +245,11 @@ static inline int wine_fsync_waitv_wake(struct wine_fsync_waitv_registry *regist
             int matches = 0;
             bits &= bits - 1;
 
-            if (!expected || (expected & 1) || count > WINE_FSYNC_WAITV_KEYS) continue;
+            {
+                uint64_t owner = __atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE);
+                if (!owner || (owner & WINE_FSYNC_WAITV_OWNER_RELEASING) ||
+                    !expected || (expected & 1) || count > WINE_FSYNC_WAITV_KEYS) continue;
+            }
             for (i = 0; i < count; ++i)
                 if (__atomic_load_n(&slot->keys[i], __ATOMIC_RELAXED) == key)
                 {
