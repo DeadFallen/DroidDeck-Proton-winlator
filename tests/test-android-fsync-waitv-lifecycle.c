@@ -154,49 +154,61 @@ static void test_apc_handoff_races(void)
 static void test_shared_memory_lifecycle(void)
 {
     char name[96];
-    int fd;
-    struct lifecycle_state *first, *second;
+    int old_fd, new_fd;
+    struct lifecycle_state *old_server, *old_client, *new_server;
     struct stat st;
 
     snprintf(name, sizeof(name), "/droiddeck-fsync-test-%ld", (long)getpid());
     shm_unlink(name);
 
-    fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
-    check(fd >= 0, "create first shared registry object");
-    check(!ftruncate(fd, sizeof(*first)), "size first shared registry object");
-    first = mmap(NULL, sizeof(*first), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    check(first != MAP_FAILED, "map first shared registry object");
-    wine_fsync_waitv_registry_init(&first->registry);
-    __atomic_store_n(&first->sequence, 19, __ATOMIC_RELEASE);
-    __atomic_store_n(&first->object, 1, __ATOMIC_RELEASE);
+    old_fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
+    check(old_fd >= 0, "create first shared registry object");
+    check(!ftruncate(old_fd, sizeof(*old_server)), "size first shared registry object");
+    old_server = mmap(NULL, sizeof(*old_server), PROT_READ | PROT_WRITE, MAP_SHARED, old_fd, 0);
+    check(old_server != MAP_FAILED, "map first server registry");
+    wine_fsync_waitv_registry_init(&old_server->registry);
+    __atomic_store_n(&old_server->sequence, 19, __ATOMIC_RELEASE);
+    __atomic_store_n(&old_server->object, 1, __ATOMIC_RELEASE);
 
-    second = mmap(NULL, sizeof(*second), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    check(second != MAP_FAILED, "attach second client mapping");
-    check(wine_fsync_waitv_registry_valid(&second->registry),
-          "second client sees initialized registry");
-    check(__atomic_load_n(&second->sequence, __ATOMIC_ACQUIRE) == 19,
-          "second client sees shared sequence state");
-    check(!munmap(second, sizeof(*second)), "unmap second client mapping");
-    check(!munmap(first, sizeof(*first)), "unmap first server mapping");
-    check(!close(fd), "close first shared registry object");
-    check(!shm_unlink(name), "unlink first shared registry object");
+    old_client = mmap(NULL, sizeof(*old_client), PROT_READ | PROT_WRITE, MAP_SHARED, old_fd, 0);
+    check(old_client != MAP_FAILED, "attach old client mapping");
+    check(wine_fsync_waitv_registry_valid(&old_client->registry),
+          "old client sees initialized registry");
+    check(__atomic_load_n(&old_client->sequence, __ATOMIC_ACQUIRE) == 19,
+          "old client sees shared sequence state");
 
-    /* Simulate wineserver recreation under the same shm name. */
-    fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
-    check(fd >= 0, "recreate shared registry object after server restart");
-    check(!ftruncate(fd, sizeof(*first)), "size recreated shared registry object");
-    first = mmap(NULL, sizeof(*first), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    check(first != MAP_FAILED, "map recreated shared registry object");
-    wine_fsync_waitv_registry_init(&first->registry);
-    check(wine_fsync_waitv_registry_valid(&first->registry),
+    /*
+     * Unlinking the name does not revoke existing mappings. A restarted server
+     * creates a distinct object under the same name; old clients stay attached
+     * to the old inode until they explicitly remap or exit.
+     */
+    check(!shm_unlink(name), "unlink old registry name during server teardown");
+    check(!close(old_fd), "close old server registry descriptor");
+
+    new_fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
+    check(new_fd >= 0, "recreate shared registry object after server restart");
+    check(!ftruncate(new_fd, sizeof(*new_server)), "size recreated shared registry object");
+    new_server = mmap(NULL, sizeof(*new_server), PROT_READ | PROT_WRITE, MAP_SHARED, new_fd, 0);
+    check(new_server != MAP_FAILED, "map recreated server registry");
+    wine_fsync_waitv_registry_init(&new_server->registry);
+
+    check(wine_fsync_waitv_registry_valid(&new_server->registry),
           "recreated registry has a valid header");
-    check(__atomic_load_n(&first->sequence, __ATOMIC_ACQUIRE) == 0 &&
-          __atomic_load_n(&first->object, __ATOMIC_ACQUIRE) == 0,
-          "recreated shared memory does not retain previous server state");
-    check(!fstat(fd, &st) && st.st_size == (off_t)sizeof(*first),
+    check(__atomic_load_n(&new_server->sequence, __ATOMIC_ACQUIRE) == 0 &&
+          __atomic_load_n(&new_server->object, __ATOMIC_ACQUIRE) == 0,
+          "recreated registry starts with clean state");
+    check(!fstat(new_fd, &st) && st.st_size == (off_t)sizeof(*new_server),
           "recreated shared memory has the expected size");
-    check(!munmap(first, sizeof(*first)), "unmap recreated registry");
-    check(!close(fd), "close recreated registry");
+
+    check(__atomic_load_n(&old_client->sequence, __ATOMIC_ACQUIRE) == 19 &&
+          __atomic_load_n(&old_client->object, __ATOMIC_ACQUIRE) == 1,
+          "existing client mapping remains attached to old registry after unlink");
+    check(old_client != new_server, "old client and new server use distinct mappings");
+
+    check(!munmap(old_client, sizeof(*old_client)), "unmap old client registry");
+    check(!munmap(old_server, sizeof(*old_server)), "unmap old server registry");
+    check(!munmap(new_server, sizeof(*new_server)), "unmap recreated server registry");
+    check(!close(new_fd), "close recreated registry descriptor");
     check(!shm_unlink(name), "unlink recreated registry");
 }
 
