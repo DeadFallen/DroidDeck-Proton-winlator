@@ -37,6 +37,7 @@ for restored, wake in (
         raise SystemExit("wait-all rollback patch is missing a restored-resource wake")
 for required in (
     "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
+    "mutex_rollback[i] = 0;",
     "mutex_rollback[i] = (tid == ~0) ? 2 : 1;",
     "if (mutex_rollback[i])",
     "int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;",
