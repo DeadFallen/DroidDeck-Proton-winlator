@@ -107,8 +107,8 @@ static void *waiter_thread(void *argument)
     for (round = 1; round <= ROUNDS; ++round)
     {
         struct wine_fsync_waitv_entry entries[2] = {
-            { &state->words[index][0], 0, KEY_BASE + index * 2 },
-            { &state->words[index][1], 0, KEY_BASE + index * 2 + 1 }
+            { &state->words[index][0], 0, KEY_BASE + round * WAITERS * 2 + index * 2 },
+            { &state->words[index][1], 0, KEY_BASE + round * WAITERS * 2 + index * 2 + 1 }
         };
         struct timespec deadline;
         int result;
@@ -135,7 +135,7 @@ static void *notifier_thread(void *argument)
     {
         wait_until(&state->notify_round, round, "notifier start barrier");
         for (index = 0; index < WAITERS; ++index)
-            wine_fsync_waitv_wake(&state->registry, KEY_BASE + index * 2, INT_MAX);
+            wine_fsync_waitv_wake(&state->registry, KEY_BASE + round * WAITERS * 2 + index * 2, INT_MAX);
         __atomic_add_fetch(&state->notifier_done, 1, __ATOMIC_RELEASE);
         while (__atomic_load_n(&state->notify_round, __ATOMIC_ACQUIRE) == round)
             usleep(100);
@@ -162,7 +162,7 @@ static void test_concurrent_wait_wake(void)
         {
             int all = 1;
             for (i = 0; i < WAITERS; ++i)
-                if (!key_is_registered(KEY_BASE + i * 2)) { all = 0; break; }
+                if (!key_is_registered(KEY_BASE + round * WAITERS * 2 + i * 2)) { all = 0; break; }
             if (all) break;
             usleep(1000);
         }
