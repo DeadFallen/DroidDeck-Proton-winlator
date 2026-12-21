@@ -290,7 +290,7 @@ start, end = function_span(text, "static void *get_shm( unsigned int idx )")
 text = text[:end] + "\n\n" + registry_helpers + text[end:]
 
 # Forward declarations are needed because the futex wrappers precede get_shm().
-prototype = """#ifdef __ANDROID__
+prototype = """struct timespec64;\n#ifdef __ANDROID__
 static int android_futex_wait_multiple( const struct futex_waitv *futexes, int count,
                                         const uint32_t *keys, const struct timespec64 *end,
                                         clockid_t clock_id );
