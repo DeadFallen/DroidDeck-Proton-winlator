@@ -36,6 +36,7 @@ for restored, wake in (
     if restored not in source or wake not in source:
         raise SystemExit("wait-all rollback patch is missing a restored-resource wake")
 for required in (
+    "while ((current = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && current != ~0)",
     "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
     "mutex_rollback[i] = 0;",
     "mutex_rollback[i] = (tid == ~0) ? 2 : 1;",
