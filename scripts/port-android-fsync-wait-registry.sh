@@ -472,10 +472,26 @@ for old, new in [
 # on a resource that is being restored.
 start, end = function_span(text, "NTSTATUS fsync_wait_objects(")
 wait_body = text[start:end]
-for old, new, label in [
-    ("__atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
-     "__atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );\n                    futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );",
-     "wait-all mutex rollback wake"),
+# Track only mutexes actually acquired by this wait-all attempt. A mutex already
+# owned recursively by the current thread must not be released on rollback.
+wait_body = replace_once(
+    wait_body,
+    "        NTSTATUS status = STATUS_SUCCESS;\\n        int current;",
+    "        NTSTATUS status = STATUS_SUCCESS;\\n        int current;\\n        /* 0: not acquired here, 1: normal, 2: abandoned. */\\n        unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
+    "wait-all mutex rollback state",
+)
+wait_body = replace_once(
+    wait_body,
+    "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\\n                        goto tooslow;\\n                    if (tid == ~0)",
+    "                    if (__sync_val_compare_and_swap( &mutex->tid, tid, CURRENT_TID ) != tid)\\n                        goto tooslow;\\n                    mutex_rollback[i] = (tid == ~0) ? 2 : 1;\\n                    if (tid == ~0)",
+    "wait-all mutex acquisition tracking",
+)
+wait_body = replace_once(
+    wait_body,
+    "                    /* HACK: This won't do the right thing with abandoned\\n                     * mutexes, but fixing it is probably more trouble than it's worth. */\\n                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );",
+    "                    /* Undo only ownership acquired by this attempt. Preserve\\n                     * an abandoned mutex's sentinel when rolling back. */\\n                    if (mutex_rollback[i])\\n                    {\\n                        int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;\\n                        __atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );\\n                        futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );\\n                    }",
+    "wait-all mutex ownership-safe rollback",
+)
     ("__sync_fetch_and_add( &semaphore->count, 1 );",
      "__sync_fetch_and_add( &semaphore->count, 1 );\n                    futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );",
      "wait-all semaphore rollback wake"),
