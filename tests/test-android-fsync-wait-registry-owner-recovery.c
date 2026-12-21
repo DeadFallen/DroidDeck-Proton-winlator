@@ -14,6 +14,9 @@ static unsigned int orphan_slot;
 static int sweep_start;
 static int hold_reaper;
 static int other_sweeper_done;
+static int orphan_tid;
+static int sweeper_tids[2];
+static int sweeper_count;
 
 static void wine_fsync_waitv_test_hook(unsigned int stage)
 {
@@ -40,8 +43,10 @@ static void verify_clean(const char *label)
         uint64_t owner = __atomic_load_n(&registry->slots[i].owner, __ATOMIC_ACQUIRE);
         if (owner)
         {
-            fprintf(stderr, "FAIL: %s slot=%u owner=%#llx count=%u futex=%u used=%#llx\\n",
-                    label, i, (unsigned long long)owner,
+            fprintf(stderr, "FAIL: %s slot=%u owner=%#llx orphan_tid=%d sweepers=%d,%d count=%u futex=%u used=%#llx\\n",
+                    label, i, (unsigned long long)owner, orphan_tid,
+                    __atomic_load_n(&sweeper_tids[0], __ATOMIC_ACQUIRE),
+                    __atomic_load_n(&sweeper_tids[1], __ATOMIC_ACQUIRE),
                     __atomic_load_n(&registry->slots[i].count, __ATOMIC_ACQUIRE),
                     __atomic_load_n(&registry->slots[i].futex_word, __ATOMIC_ACQUIRE),
                     (unsigned long long)__atomic_load_n(&registry->used[i >> 6], __ATOMIC_ACQUIRE));
@@ -93,6 +98,7 @@ static void *register_orphan_then_exit(void *unused)
     uint32_t key = 0x13579bdu;
     int slot;
     (void)unused;
+    orphan_tid = (int)syscall(SYS_gettid);
     slot = wine_fsync_waitv_allocate(registry);
     if (slot < 0) return (void *)1;
     orphan_slot = (unsigned int)slot;
@@ -106,6 +112,8 @@ static void *register_orphan_then_exit(void *unused)
 static void *sweep_worker(void *unused)
 {
     (void)unused;
+    int index = __atomic_fetch_add(&sweeper_count, 1, __ATOMIC_ACQ_REL);
+    if (index < 2) __atomic_store_n(&sweeper_tids[index], (int)syscall(SYS_gettid), __ATOMIC_RELEASE);
     while (!__atomic_load_n(&sweep_start, __ATOMIC_ACQUIRE)) sched_yield();
     wine_fsync_waitv_sweep_dead(registry);
     __atomic_store_n(&other_sweeper_done, 1, __ATOMIC_RELEASE);
@@ -160,6 +168,9 @@ static void test_concurrent_sweepers(void)
         __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&hold_reaper, 1, __ATOMIC_RELEASE);
         __atomic_store_n(&other_sweeper_done, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&sweeper_count, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&sweeper_tids[0], 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&sweeper_tids[1], 0, __ATOMIC_RELEASE);
         injected_stage = WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED;
         /* Keep both sweeper TIDs alive before creating the orphan owner. */
         check(!pthread_create(&first, NULL, sweep_worker, NULL), "create first sweeper");
