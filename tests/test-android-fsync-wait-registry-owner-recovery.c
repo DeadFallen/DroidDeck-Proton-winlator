@@ -36,14 +36,38 @@ static void verify_clean(const char *label)
 {
     unsigned int i;
     for (i = 0; i < WINE_FSYNC_WAITV_SLOTS; ++i)
-        check(__atomic_load_n(&registry->slots[i].owner, __ATOMIC_ACQUIRE) == 0, label);
+    {
+        uint64_t owner = __atomic_load_n(&registry->slots[i].owner, __ATOMIC_ACQUIRE);
+        if (owner)
+        {
+            fprintf(stderr, "FAIL: %s slot=%u owner=%#llx count=%u futex=%u used=%#llx\\n",
+                    label, i, (unsigned long long)owner,
+                    __atomic_load_n(&registry->slots[i].count, __ATOMIC_ACQUIRE),
+                    __atomic_load_n(&registry->slots[i].futex_word, __ATOMIC_ACQUIRE),
+                    (unsigned long long)__atomic_load_n(&registry->used[i >> 6], __ATOMIC_ACQUIRE));
+            exit(1);
+        }
+    }
     for (i = 0; i < WINE_FSYNC_WAITV_WORDS; ++i)
-        check(__atomic_load_n(&registry->used[i], __ATOMIC_ACQUIRE) == 0,
-              "reaper clears used bitmap");
+    {
+        uint64_t used = __atomic_load_n(&registry->used[i], __ATOMIC_ACQUIRE);
+        if (used)
+        {
+            fprintf(stderr, "FAIL: %s used[%u]=%#llx\\n", label, i, (unsigned long long)used);
+            exit(1);
+        }
+    }
     for (i = 0; i < WINE_FSYNC_WAITV_BUCKETS; ++i)
         for (unsigned int word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
-            check(__atomic_load_n(&registry->buckets[i].slots[word], __ATOMIC_ACQUIRE) == 0,
-                  "reaper clears bucket membership");
+        {
+            uint64_t bits = __atomic_load_n(&registry->buckets[i].slots[word], __ATOMIC_ACQUIRE);
+            if (bits)
+            {
+                fprintf(stderr, "FAIL: %s bucket=%u word=%u bits=%#llx\\n",
+                        label, i, word, (unsigned long long)bits);
+                exit(1);
+            }
+        }
 }
 
 static void *allocate_then_exit(void *unused)
