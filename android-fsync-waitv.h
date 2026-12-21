@@ -114,6 +114,7 @@ static inline int wine_fsync_waitv_changed(const struct wine_fsync_waitv_entry *
 #define WINE_FSYNC_WAITV_TEST_ALLOC_CLAIMED 1u
 #define WINE_FSYNC_WAITV_TEST_RELEASE_CLAIMED 2u
 #define WINE_FSYNC_WAITV_TEST_USED_CLEARED 3u
+#define WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED 4u
 #ifndef WINE_FSYNC_WAITV_TEST_HOOK
 #define WINE_FSYNC_WAITV_TEST_HOOK(stage) ((void)0)
 #endif
@@ -176,7 +177,10 @@ static inline void wine_fsync_waitv_sweep_dead(struct wine_fsync_waitv_registry 
         if (!owner || !wine_fsync_waitv_thread_dead(owner)) continue;
         if (__atomic_compare_exchange_n(&slot->owner, &owner, reaper, 0,
                                         __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+        {
+            WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED);
             wine_fsync_waitv_cleanup_claimed(registry, index);
+        }
     }
 }
 
