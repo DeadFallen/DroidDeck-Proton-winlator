@@ -472,6 +472,14 @@ for old, new in [
 # on a resource that is being restored.
 start, end = function_span(text, "NTSTATUS fsync_wait_objects(")
 wait_body = text[start:end]
+# An abandoned mutex is signaled for wait-all just like a free mutex. Waiting
+# on the already-present ~0 sentinel would otherwise sleep forever.
+wait_body = replace_once(
+    wait_body,
+    "                    while ((current = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )))",
+    "                    while ((current = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && current != ~0)",
+    "wait-all abandoned mutex is already signaled",
+)
 # Track only mutexes actually acquired by this wait-all attempt. A mutex already
 # owned recursively by the current thread must not be released on rollback.
 wait_body = replace_once(
