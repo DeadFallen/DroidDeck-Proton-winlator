@@ -120,9 +120,9 @@ static void *sweep_worker(void *unused)
     return NULL;
 }
 
-static void wait_for_orphan_exit(void)
+static void wait_for_slot_owner_exit(unsigned int slot_index)
 {
-    uint64_t owner = __atomic_load_n(&registry->slots[orphan_slot].owner, __ATOMIC_ACQUIRE);
+    uint64_t owner = __atomic_load_n(&registry->slots[slot_index].owner, __ATOMIC_ACQUIRE);
     unsigned int attempt;
     for (attempt = 0; attempt < 1000000; ++attempt)
     {
@@ -138,6 +138,7 @@ static void run_crash(unsigned int stage, void *(*fn)(void *), const char *label
     injected_stage = stage;
     check(!pthread_create(&thread, NULL, fn, NULL), "create fault thread");
     check(!pthread_join(thread, NULL), "join fault thread");
+    wait_for_slot_owner_exit(0);
     injected_stage = 0;
     wine_fsync_waitv_sweep_dead(registry);
     verify_clean(label);
@@ -161,9 +162,10 @@ static void test_reaper_death_takeover(void)
     check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
           "create orphan owner");
     check(!pthread_join(owner, NULL), "join orphan owner");
-    wait_for_orphan_exit();
+    wait_for_slot_owner_exit(orphan_slot);
     __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
     check(!pthread_join(reaper, NULL), "join faulting reaper");
+    wait_for_slot_owner_exit(orphan_slot);
     __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
     injected_stage = 0;
     check(__atomic_load_n(&registry->slots[orphan_slot].owner, __ATOMIC_ACQUIRE) != 0,
