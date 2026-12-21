@@ -5,7 +5,7 @@ on:
     branches:
       - android-fsync-wait-registry
       - fsync-registry-concurrency-tests
-    paths:
+    paths: &registry_paths
       - ".github/workflows/test-android-fsync-wait-registry.yml"
       - "android-fsync-waitv.h"
       - "tests/android-fsync-wait-registry-prototype.c"
@@ -15,6 +15,10 @@ on:
       - "tests/android-fsync-futex-waitv-prototype.c"
       - "tests/test-android-fsync-futex-waitv.c"
       - "tests/test-android-fsync-futex-waitv.sh"
+  pull_request:
+    branches:
+      - android-fsync-wait-registry
+    paths: *registry_paths
   workflow_dispatch:
 
 permissions:
