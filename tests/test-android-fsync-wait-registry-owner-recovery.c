@@ -11,11 +11,20 @@ static void wine_fsync_waitv_test_hook(unsigned int stage);
 static unsigned int injected_stage;
 static struct wine_fsync_waitv_registry *registry;
 static unsigned int orphan_slot;
-static volatile int sweep_start;
+static int sweep_start;
+static int hold_reaper;
+static int other_sweeper_done;
 
 static void wine_fsync_waitv_test_hook(unsigned int stage)
 {
-    if (stage == injected_stage) pthread_exit(NULL);
+    if (stage != injected_stage) return;
+    if (stage == WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED &&
+        __atomic_load_n(&hold_reaper, __ATOMIC_ACQUIRE))
+    {
+        while (!__atomic_load_n(&other_sweeper_done, __ATOMIC_ACQUIRE)) sched_yield();
+        return;
+    }
+    pthread_exit(NULL);
 }
 
 static void check(int ok, const char *what)
@@ -75,6 +84,7 @@ static void *sweep_worker(void *unused)
     (void)unused;
     while (!__atomic_load_n(&sweep_start, __ATOMIC_ACQUIRE)) sched_yield();
     wine_fsync_waitv_sweep_dead(registry);
+    __atomic_store_n(&other_sweeper_done, 1, __ATOMIC_RELEASE);
     return NULL;
 }
 
@@ -103,7 +113,8 @@ static void test_reaper_death_takeover(void)
           "create orphan owner");
     check(!pthread_join(owner, NULL), "join orphan owner");
     injected_stage = WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED;
-    check(!pthread_create(&reaper, NULL, (void *(*)(void *))sweep_worker, NULL),
+    __atomic_store_n(&hold_reaper, 0, __ATOMIC_RELEASE);
+    check(!pthread_create(&reaper, NULL, sweep_worker, NULL),
           "create faulting reaper");
     __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
     check(!pthread_join(reaper, NULL), "join faulting reaper");
@@ -126,12 +137,17 @@ static void test_concurrent_sweepers(void)
               "create concurrent-sweep orphan");
         check(!pthread_join(owner, NULL), "join concurrent-sweep orphan");
         __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&hold_reaper, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&other_sweeper_done, 0, __ATOMIC_RELEASE);
+        injected_stage = WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED;
         check(!pthread_create(&first, NULL, sweep_worker, NULL), "create first sweeper");
         check(!pthread_create(&second, NULL, sweep_worker, NULL), "create second sweeper");
         __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
         check(!pthread_join(first, NULL), "join first sweeper");
         check(!pthread_join(second, NULL), "join second sweeper");
         __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&hold_reaper, 0, __ATOMIC_RELEASE);
+        injected_stage = 0;
         verify_clean("concurrent sweepers leave registry clean");
         wine_fsync_waitv_registry_init(registry);
     }
