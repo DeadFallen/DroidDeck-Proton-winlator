@@ -6,6 +6,7 @@ static void test_hook(unsigned int stage);
 #include "../android-fsync-waitv.h"
 
 #include <signal.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -46,6 +47,8 @@ static void *keyed_registration_race_waiter(void *arg)
                                                  NULL, CLOCK_MONOTONIC);
     return NULL;
 }
+
+static void *fallback_registration_race_waiter(void *arg);
 
 static void test_registration_notification_races(struct shared_test *shared)
 {
