@@ -95,7 +95,6 @@ static void test_registration_notification_races(struct shared_test *shared)
     }
     check(attempt < 3000, "pause after fallback bitmap bit but before summary publication");
     __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
-    __atomic_add_fetch(&shared->race_sequence, 1, __ATOMIC_SEQ_CST);
     check(!wine_fsync_waitv_fallback_active(&shared->registry),
           "notifier may miss fallback waiter before summary publication");
     __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
@@ -591,7 +590,8 @@ static void *fallback_registration_race_waiter(void *arg)
     int slot = wine_fsync_waitv_fallback_register(&shared->registry);
     uint32_t expected = __atomic_load_n(&shared->race_sequence, __ATOMIC_ACQUIRE);
     (void)expected;
-    shared->race_result = __atomic_load_n(&shared->race_word[0], __ATOMIC_SEQ_CST) ? 0 : -1;
+    shared->race_result = (expected == 0 &&
+                           __atomic_load_n(&shared->race_word[0], __ATOMIC_SEQ_CST)) ? 0 : -1;
     if (slot >= 0) wine_fsync_waitv_fallback_unregister(&shared->registry, (unsigned int)slot);
     return NULL;
 }
