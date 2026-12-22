@@ -421,7 +421,7 @@ int main(void)
     if (pthread_create(&thread, NULL, waiter, NULL)) return 7;
     for (attempt = 0; attempt < 3000; ++attempt)
     {
-        if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) break;
+        if (wine_fsync_waitv_fallback_active(waitv_registry)) break;
         usleep(1000);
     }
     if (attempt == 3000) return 8;
@@ -429,7 +429,7 @@ int main(void)
     android_fsync_notify_waiters(7, INT_MAX);
     if (pthread_join(thread, NULL)) return 9;
     if (wait_result != 1 || wait_error == ETIMEDOUT) return 10;
-    if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) return 11;
+    if (wine_fsync_waitv_fallback_active(waitv_registry)) return 11;
     puts("PASS: APC/no-key fallback wakes through shared sequence futex");
 
     /*
