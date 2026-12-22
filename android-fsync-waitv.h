@@ -271,8 +271,9 @@ static inline int wine_fsync_waitv_fallback_active(struct wine_fsync_waitv_regis
     /*
      * This function runs on every object notification. Keep it syscall-free
      * and scan only bitmap words that have ever held a fallback owner. The
-     * sticky summary is published before the corresponding bitmap bit, so it
-     * can cause harmless extra scans but cannot hide a live fallback waiter.
+     * sticky summary is published after the corresponding bitmap bit with
+     * sequentially consistent ordering, so observing it also makes the bitmap
+     * publication visible.
      * Dead owners are reclaimed on fallback-table allocation pressure.
      */
     words = __atomic_load_n(&registry->fallback_words_seen, __ATOMIC_SEQ_CST);
