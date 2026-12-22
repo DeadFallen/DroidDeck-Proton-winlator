@@ -1,0 +1,489 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEFAULT_WINE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../wine" && pwd)"
+case "${1:-}" in
+  layout|registry|hooks|hooks-server|hooks-ntdll|wiring|no-drm|compile|all)
+    CHECK="${1:-all}"
+    WINE="${2:-$DEFAULT_WINE}"
+    ;;
+  *)
+    # Backward compatibility: a lone argument is the Wine source path.
+    CHECK=all
+    WINE="${1:-$DEFAULT_WINE}"
+    ;;
+esac
+SERVER="$WINE/server/fsync.c"
+NTDLL="$WINE/dlls/ntdll/unix/fsync.c"
+SERVER_INPROC="$WINE/server/inproc_sync.c"
+SERVER_THREAD="$WINE/server/thread.c"
+NTDLL_SYNC="$WINE/dlls/ntdll/unix/sync.c"
+PRIVATE="$WINE/dlls/ntdll/unix/unix_private.h"
+HEADER="$WINE/android/fsync_waitv.h"
+
+for file in "$SERVER" "$NTDLL" "$SERVER_INPROC" "$SERVER_THREAD" "$NTDLL_SYNC" "$PRIVATE" "$HEADER"; do
+  [[ -f "$file" ]] || { echo "missing FSYNC integration file: $file" >&2; exit 2; }
+done
+
+check_layout() {
+  grep -Fq 'shm_idx_free_map[0] &= ~(uint64_t)1' "$SERVER"
+  grep -Fq 'int shm_idx = 0;' "$SERVER"
+  grep -Fq "couldn't expand shm_addrs array" "$SERVER"
+  grep -Fq 'addr == MAP_FAILED' "$SERVER"
+  grep -Fq 'addr == MAP_FAILED' "$NTDLL"
+  ! grep -Fq 'addr == (void *)-1' "$SERVER" "$NTDLL"
+  echo "PASS: FSYNC shared-memory layout and mmap safety"
+}
+
+check_registry() {
+  local file pattern
+  for pair in \
+    "$SERVER|wine_fsync_waitv_registry_init" \
+    "$SERVER|waitv_shm_name" \
+    "$NTDLL|waitv_registry = mmap( NULL, sizeof(*waitv_registry)" \
+    "$NTDLL|waitv_shm_name" \
+    "$NTDLL|wine_fsync_waitv_wait" \
+    "$SERVER|wine_fsync_waitv_wake" \
+    "$NTDLL|wine_fsync_waitv_wake" \
+    "$NTDLL|unsigned int shm_idx;" \
+    "$NTDLL|wait_keys[MAXIMUM_WAIT_OBJECTS + 1]" \
+    "$NTDLL|obj->shm_idx" \
+    "$NTDLL|futex_wait_multiple( futexes, waitcount, wait_keys," \
+    "$NTDLL|fallback_waiters" \
+    "$NTDLL_SYNC|fd = reply->fsync_shm_idx" \
+    "$WINE/../android-patch-application.txt|Android FSYNC: upstream shared-futex emulation"; do
+    file="${pair%%|*}"
+    pattern="${pair#*|}"
+    grep -Fq "$pattern" "$file" || { echo "missing registry integration marker '$pattern' in $file" >&2; exit 1; }
+  done
+  python3 - "$SERVER" "$NTDLL" <<'PY'
+import pathlib
+import sys
+
+server = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+ntdll = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+
+def body(source, signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing function: " + signature)
+    brace = source.find("{", start)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+cleanup = body(server, "static void shm_cleanup(void)")
+for token in ("munmap( waitv_registry", "close( waitv_shm_fd )",
+              "shm_unlink( waitv_shm_name )"):
+    if token not in cleanup:
+        raise SystemExit("server registry cleanup missing: " + token)
+if "atexit( shm_cleanup );" not in server:
+    raise SystemExit("server registry cleanup is not registered at exit")
+init = body(ntdll, "void fsync_init( DWORD pid )")
+for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
+              "fstat( waitv_shm_fd", "st.st_size != sizeof(*waitv_registry)",
+              "waitv_registry = mmap( NULL, sizeof(*waitv_registry)"):
+    if token not in init:
+        raise SystemExit("ntdll registry attachment missing: " + token)
+print("PASS: server unmaps/closes/unlinks registry at exit; ntdll validates and maps it")
+PY
+  echo "PASS: selective waiter registry lifecycle and object-key wiring"
+}
+
+check_hooks_server() {
+  local count
+  count="$(grep -c 'android_fsync_notify_waiters' "$SERVER" || true)"
+  [[ "$count" -ge 3 ]] || { echo "server notifier definition/call count: $count" >&2; exit 1; }
+  python3 - "$SERVER" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+
+def function_body(signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing server function: " + signature)
+    brace = source.find("{", start)
+    if brace < 0:
+        raise SystemExit("missing function body: " + signature)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+hook = "android_fsync_notify_waiters( shm_idx, INT_MAX );"
+for signature in ("void fsync_set_event(", "void fsync_abandon_mutex("):
+    if hook not in function_body(signature):
+        raise SystemExit("missing object-keyed notifier in " + signature)
+print("PASS: event and abandoned-mutex functions notify by their shared FSYNC index")
+PY
+  echo "PASS: wineserver event and abandoned-mutex notifier hooks"
+}
+
+check_hooks_ntdll() {
+  grep -A8 -F 'static inline int futex_wake(' "$NTDLL" | grep -Fq 'android_fsync_notify_waiters( shm_idx, val );'
+  grep -Fq 'futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );' "$NTDLL"
+  grep -Fq 'futex_wake( &event->signaled, INT_MAX, obj.shm_idx );' "$NTDLL"
+  grep -Fq 'futex_wake( &mutex->tid, INT_MAX, obj.shm_idx );' "$NTDLL"
+  echo "PASS: ntdll object-specific wake hooks"
+}
+
+check_wiring() {
+  python3 - "$NTDLL" "$WINE/dlls/ntdll/unix/sync.c" <<'PY'
+import pathlib
+import re
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+sync_source = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+def calls(name):
+    return [m.start() for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\s*\(", source)]
+
+if len(calls("futex_wait_multiple")) != 4:
+    raise SystemExit("ntdll futex_wait_multiple declaration/call-site count mismatch")
+if len(calls("futex_wake")) != 8:
+    raise SystemExit("ntdll futex_wake declaration/call-site count mismatch")
+if len(calls("do_single_wait")) != 3:
+    raise SystemExit("ntdll do_single_wait declaration/call-site count mismatch")
+
+def function_body(signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing function: " + signature)
+    brace = source.find("{", start)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+wait_body = function_body("NTSTATUS fsync_wait_objects(")
+rollback = wait_body.split("tooslow:", 1)[1] if "tooslow:" in wait_body else ""
+for restored, wake in (
+    ("__sync_fetch_and_add( &semaphore->count, 1 );",
+     "futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );"),
+    ("__atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );",
+     "futex_wake( &event->signaled, INT_MAX, obj->shm_idx );"),
+):
+    if restored not in rollback or wake not in rollback or rollback.index(restored) > rollback.index(wake):
+        raise SystemExit("wait-all rollback must wake waiters after restoring each resource")
+for required in (
+    "if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex, __ATOMIC_SEQ_CST ))",
+    "goto userapc;",
+    "while ((current = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && current != ~0)",
+    "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
+    "mutex_rollback[i] = 0;",
+    "mutex_rollback[i] = (tid == ~0) ? 2 : 1;",
+    "if (mutex_rollback[i])",
+    "int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;",
+    "__atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );",
+    "futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );",
+):
+    if required not in wait_body:
+        raise SystemExit("wait-all mutex rollback loses prior ownership state: " + required)
+mixed = re.search(r"if\s*\(has_fsync && has_server\)\s*\{(.*?)\}\s*else if", wait_body, re.S)
+if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
+    raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
+if wait_body.index("if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex") > wait_body.index("/* Yep, still signaled. Now quick, grab everything. */"):
+    raise SystemExit("wait-all must check a pending APC before consuming resources")
+if "if ((ret = inproc_wait( count, handles, type, alertable, timeout )) != STATUS_NOT_IMPLEMENTED)" not in sync_source or "ret = server_wait(" not in sync_source:
+    raise SystemExit("sync.c must route STATUS_NOT_IMPLEMENTED waits to wineserver")
+
+for required in (
+    "obj->shm_idx = cache.shm_idx;",
+    "obj->shm_idx = shm_idx;",
+    "wait_keys[i] = obj->type && obj->shm_idx ? obj->shm_idx : WINE_FSYNC_WAITV_NO_KEY;",
+    "futex_wait_multiple( futexes, waitcount, wait_keys,",
+    "wait_keys[i] = WINE_FSYNC_WAITV_NO_KEY;",
+    "keys[1] = WINE_FSYNC_WAITV_NO_KEY;",
+    "do_single_wait( &mutex->tid, current, obj->shm_idx,",
+    "do_single_wait( &event->signaled, 0, obj->shm_idx,",
+):
+    if required not in source:
+        raise SystemExit("missing ntdll FSYNC key propagation: " + required)
+print("PASS: all ntdll wait/wake call sites carry the expected FSYNC object keys")
+PY
+}
+
+check_probe() {
+  python3 - "$SERVER" "$NTDLL" <<'PY'
+import pathlib
+import sys
+
+server = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+ntdll = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+
+def body(source, signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing function: " + signature)
+    brace = source.find("{", start)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+support = body(server, "int fsync_check_support(void)")
+for token in ("#ifdef __ANDROID__", "FUTEX_WAIT_BITSET", "FUTEX_BITSET_MATCH_ANY",
+              "saved_errno == EAGAIN", "FUTEX_WAIT_BITSET probe passed",
+              "FUTEX_WAIT_BITSET probe failed"):
+    if token not in support:
+        raise SystemExit("Android FSYNC probe missing expected check: " + token)
+if "__NR_futex_waitv" in support.split("#elif defined(__linux__)", 1)[0]:
+    raise SystemExit("Android FSYNC support check still probes futex_waitv")
+
+init = body(ntdll, "void fsync_init( DWORD pid )")
+probe = init.find("syscall( __NR_futex_waitv")
+if probe < 0:
+    raise SystemExit("expected non-Android futex_waitv probe missing")
+guard = init.rfind("#ifndef __ANDROID__", 0, probe)
+close = init.find("#endif", probe)
+if guard < 0 or close < 0:
+    raise SystemExit("ntdll futex_waitv probe is not excluded on Android")
+print("PASS: Android FSYNC checks the ordinary futex operation used by its waiter")
+PY
+  echo "PASS: Android server/ntdll FSYNC capability probes"
+}
+
+check_no_drm() {
+  if grep -R -nE 'drmsync_|DRMSYNC_IOCTL|fsync_drm_export_fd|fsync_import_drm_fd|fsync_destroy_drm_handle|fsync_apc_drm_handle' \
+      "$WINE/server" "$WINE/dlls/ntdll"; then
+    echo "unexpected DRM syncobj dependency remains in Android FSYNC path" >&2
+    exit 1
+  fi
+  echo "PASS: no DRM syncobj dependencies"
+}
+
+check_compile_helper() {
+  python3 - "$NTDLL" "$WINE/android" <<'PY'
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+start = source.find("#ifdef __ANDROID__\nstatic int android_futex_wait_multiple_sequence")
+if start < 0:
+    raise SystemExit("could not locate Android selective wait helper block")
+end = source.find("\n#endif", start)
+if end < 0:
+    raise SystemExit("could not locate end of Android selective wait helper block")
+helper = source[start:end + len("\n#endif")]
+
+harness = r"""
+#define _GNU_SOURCE
+#define __ANDROID__ 1
+#include <errno.h>
+#include <limits.h>
+#include <linux/futex.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+#ifndef FUTEX_32
+#define FUTEX_32 2
+#endif
+#include "fsync_waitv.h"
+struct wine_futex_waitv { uint64_t val; uint64_t uaddr; uint32_t flags; uint32_t __reserved; };
+#define futex_waitv wine_futex_waitv
+#define u64_to_ptr(value) ((void *)(uintptr_t)(value))
+struct timespec64 { long long tv_sec; long long tv_nsec; };
+static struct wine_fsync_waitv_registry registry_storage;
+static struct wine_fsync_waitv_registry *waitv_registry = &registry_storage;
+static uint32_t sequence_word;
+static uint32_t object_word;
+static uint32_t apc_word;
+static uint32_t mutex_word;
+static uint32_t second_word;
+static void *get_shm(unsigned int index) { (void)index; return &sequence_word; }
+""" + helper + r"""
+static int wait_result = -99;
+static int wait_error;
+static int mutex_result = -99;
+static uint32_t wait_all_words[2];
+static int wait_all_stage;
+static int wait_all_result = -99;
+static int wait_all_error;
+static void *abandoned_mutex_waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 123, .uaddr = (uintptr_t)&mutex_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&second_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { 11, 12 };
+    (void)unused;
+    mutex_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+    return NULL;
+}
+static void *waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&apc_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { 7, WINE_FSYNC_WAITV_NO_KEY };
+    (void)unused;
+    wait_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+    wait_error = errno;
+    return NULL;
+}
+static void *wait_all_sequential_waiter(void *unused)
+{
+    unsigned int i;
+    (void)unused;
+    for (i = 0; i < 2; ++i)
+    {
+        struct wine_futex_waitv futex = {
+            .val = 0, .uaddr = (uintptr_t)&wait_all_words[i], .flags = FUTEX_32
+        };
+        uint32_t key = 13 + i;
+        if (!i) __atomic_store_n(&wait_all_stage, 1, __ATOMIC_RELEASE);
+        else __atomic_store_n(&wait_all_stage, 2, __ATOMIC_RELEASE);
+        while (!__atomic_load_n(&wait_all_words[i], __ATOMIC_SEQ_CST))
+        {
+            int ret = android_futex_wait_multiple(&futex, 1, &key, NULL, CLOCK_MONOTONIC);
+            if (ret == -1 && errno != EAGAIN && errno != EINTR)
+            {
+                wait_all_error = errno;
+                wait_all_result = -1;
+                return NULL;
+            }
+        }
+    }
+    wait_all_result = 0;
+    return NULL;
+}
+static void signal_wait_all_object(unsigned int index)
+{
+    __atomic_store_n(&wait_all_words[index], 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(13 + index, INT_MAX);
+    syscall(SYS_futex, &wait_all_words[index], FUTEX_WAKE, INT_MAX, NULL, NULL, 0);
+}
+int main(void)
+{
+    pthread_t thread;
+    unsigned int attempt;
+    wine_fsync_waitv_registry_init(waitv_registry);
+
+    /* Model fsync_abandon_mutex(): owner tid becomes the abandoned sentinel. */
+    mutex_word = 123;
+    second_word = 0;
+    if (pthread_create(&thread, NULL, abandoned_mutex_waiter, NULL)) return 2;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&waitv_registry->used[0], __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 3;
+    __atomic_store_n(&mutex_word, UINT32_MAX, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(11, INT_MAX);
+    if (pthread_join(thread, NULL)) return 4;
+    if (mutex_result != 0) return 5;
+    if (__atomic_load_n(&waitv_registry->used[0], __ATOMIC_ACQUIRE)) return 6;
+    puts("PASS: abandoned-mutex sentinel wakes its keyed waiter");
+
+    object_word = 0;
+    apc_word = 0;
+    if (pthread_create(&thread, NULL, waiter, NULL)) return 7;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 8;
+    __atomic_store_n(&apc_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(7, INT_MAX);
+    if (pthread_join(thread, NULL)) return 9;
+    if (wait_result != 1 || wait_error == ETIMEDOUT) return 10;
+    if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) return 11;
+    puts("PASS: APC/no-key fallback wakes through shared sequence futex");
+
+    /*
+     * Wine wait-all waits on each object in sequence. A one-entry vector uses
+     * the object's futex directly, so the ordinary futex_wake after the
+     * registry notification must wake it even though no registry slot exists.
+     */
+    wait_all_words[0] = wait_all_words[1] = 0;
+    wait_all_stage = 0;
+    wait_all_result = -99;
+    wait_all_error = 0;
+    if (pthread_create(&thread, NULL, wait_all_sequential_waiter, NULL)) return 12;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&wait_all_stage, __ATOMIC_ACQUIRE) == 1) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 13;
+    signal_wait_all_object(0);
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&wait_all_stage, __ATOMIC_ACQUIRE) == 2) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 14;
+    signal_wait_all_object(1);
+    if (pthread_join(thread, NULL)) return 15;
+    if (wait_all_result != 0 || wait_all_error) return 16;
+    puts("PASS: wait-all sequential single-object futex waits wake in order");
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory() as directory:
+    binary = pathlib.Path(directory) / "fsync-fallback-test"
+    subprocess.run(
+        ["cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+         "-pthread", "-I", sys.argv[2], "-o", str(binary), "-"],
+        input=harness, text=True, check=True
+    )
+    subprocess.run([str(binary)], check=True)
+PY
+  echo "PASS: extracted Wine Android futex helper compiles and APC fallback executes"
+}
+case "$CHECK" in
+  probe) check_probe ;;
+  layout) check_layout ;;
+  registry) check_registry ;;
+  hooks|hooks-server) check_hooks_server ;;
+  hooks-ntdll) check_hooks_ntdll ;;
+  wiring) check_wiring ;;
+  no-drm) check_no_drm ;;
+  compile) check_compile_helper ;;
+  all)
+    check_probe
+    check_layout
+    check_registry
+    check_hooks_server
+    check_hooks_ntdll
+    check_wiring
+    check_no_drm
+    check_compile_helper
+    ;;
+  *)
+    echo "unknown FSYNC integration check: $CHECK" >&2
+    exit 2
+    ;;
+esac
