@@ -321,6 +321,7 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 
 ### Latest confirmed validation
 
+- CI #148 passed: [run 51097590173](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51097590173). It adds and validates the saturated fallback-table regression: registration exhaustion sets sticky overflow and the extracted Wine helper still receives a broad sequence wake.
 - CI #147 passed: [run 51096449680](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51096449680).
   It includes selective registry and shared-sequence tests, Android NDK r27d Bionic
   syntax checks, both pinned Wine 11.19 transformations, and complete source-integration
@@ -329,7 +330,7 @@ boundary. It supersedes older "latest CI" references above where they conflict.
   [run 51095326264](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51095326264).
 - CI #142 remains the evidence for the strengthened same-bucket stale-notifier/slot-reuse
   regression: [run 51088660726](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51088660726).
-- CI #147 is the latest confirmed complete source-level validation. It does not establish
+- CI #148 is the latest confirmed complete source-level validation. It does not establish
   full Wine compilation/linking, Android device runtime correctness, wineserver crash
   recovery for already-blocked clients, or performance versus ESYNC.
 - Earlier successful runs remain useful historical evidence, especially #120 (bitmap
@@ -421,3 +422,10 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - These are test-only additions. No production wait logic, shared-memory layout, or ABI version changed. No runtime build, WCP packaging, APK build, or installation was performed.
 - The latest confirmed source-level validation is now CI #147. It still does not establish full Android ARM64 Wine compilation/linking, Android device runtime correctness, recovery of already-connected clients after abnormal wineserver death, or performance versus ESYNC.
 - Thread-exit coverage now includes primary keyed cleanup on normal return, timeout and `EINTR`, plus fallback cleanup on APC success, timeout and `EINTR`. Abrupt owner death still relies on deferred dead-owner sweeps; bounded recovery under long-session pressure and PID/TID reuse remain open audit items.
+
+
+### Fallback saturation regression (CI #148)
+
+- The integration harness fills all 1024 fallback owner slots, publishes the corresponding bitmap and sticky summary, then starts the extracted Wine sequence-fallback waiter. Its registration must fail closed into broad sequence mode and set sticky `fallback_overflow`.
+- The test changes the waited object state, invokes the real notifier path, and verifies the waiter returns successfully. It also verifies fallback-active remains set after the waiter exits, preserving broad notifications for any other untracked waiters after saturation.
+- CI #148 passed the host tests, Android Bionic syntax checks, pinned Wine 11.19 patch application, and complete source-integration harness. This is source-level validation, not device runtime or performance evidence.
