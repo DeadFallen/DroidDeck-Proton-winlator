@@ -337,6 +337,37 @@ static void test_fallback_owner_recovery(void)
     }
 
     {
+        pthread_t thread;
+        uint64_t dead_owner;
+        unsigned int i;
+        int slot;
+
+        wine_fsync_waitv_registry_init(registry);
+        check(!pthread_create(&thread, NULL, fallback_register_then_exit, NULL),
+              "create fallback owner for allocation-pressure sweep");
+        check(!pthread_join(thread, NULL), "join fallback owner for allocation-pressure sweep");
+        wait_for_fallback_owner_exit(fallback_orphan_slot);
+        dead_owner = __atomic_load_n(&registry->fallback_slots[fallback_orphan_slot].owner,
+                                     __ATOMIC_ACQUIRE);
+        check(dead_owner != 0, "dead fallback owner remains published before pressure sweep");
+        for (i = 0; i < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++i)
+        {
+            if (i != fallback_orphan_slot)
+                __atomic_store_n(&registry->fallback_slots[i].owner, dead_owner, __ATOMIC_RELEASE);
+            __atomic_or_fetch(&registry->fallback_used[i >> 6],
+                              1ull << (i & 63), __ATOMIC_RELEASE);
+        }
+        __atomic_store_n(&registry->fallback_words_seen,
+                         (1u << WINE_FSYNC_WAITV_FALLBACK_WORDS) - 1, __ATOMIC_SEQ_CST);
+        slot = wine_fsync_waitv_fallback_register(registry);
+        check(slot >= 0, "fallback allocation pressure reclaims dead owners");
+        check(!__atomic_load_n(&registry->fallback_overflow, __ATOMIC_ACQUIRE),
+              "successful pressure recovery does not enter overflow mode");
+        wine_fsync_waitv_fallback_unregister(registry, (unsigned int)slot);
+        verify_fallback_clean("fallback allocation-pressure recovery");
+    }
+
+    {
         unsigned int i;
         int slot;
         for (i = 0; i < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++i)
