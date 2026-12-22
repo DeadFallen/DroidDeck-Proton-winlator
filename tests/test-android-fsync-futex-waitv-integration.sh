@@ -673,6 +673,37 @@ int main(void)
     if (wine_fsync_waitv_fallback_active(waitv_registry)) return 21;
     puts("PASS: fallback timeout unregisters its owner slot");
 
+    /* A saturated fallback table must retain broad wakeups after registration fails. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    {
+        uint64_t live_owner = wine_fsync_waitv_owner();
+        for (attempt = 0; attempt < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++attempt)
+        {
+            __atomic_store_n(&waitv_registry->fallback_slots[attempt].owner,
+                             live_owner, __ATOMIC_RELEASE);
+            __atomic_or_fetch(&waitv_registry->fallback_used[attempt >> 6],
+                              1ull << (attempt & 63), __ATOMIC_RELEASE);
+        }
+        __atomic_store_n(&waitv_registry->fallback_words_seen,
+                         (1u << WINE_FSYNC_WAITV_FALLBACK_WORDS) - 1, __ATOMIC_SEQ_CST);
+    }
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_SEQUENCE_BEFORE_WAIT, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) return 29;
+    wait_for_sequence_hook();
+    if (!__atomic_load_n(&waitv_registry->fallback_overflow, __ATOMIC_ACQUIRE) ||
+        !wine_fsync_waitv_fallback_active(waitv_registry)) return 30;
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) return 31;
+    if (!wine_fsync_waitv_fallback_active(waitv_registry)) return 32;
+    puts("PASS: saturated fallback registry preserves broad sequence wakeups");
+    __atomic_store_n(&sequence_hook_target, 0, __ATOMIC_RELEASE);
+
     /* A directed signal must interrupt the real fallback futex wait and unregister. */
     {
         struct sigaction action = {0};
