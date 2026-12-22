@@ -272,8 +272,20 @@ static void test_timeout_and_early_state(struct shared_test *shared)
     shared->words[0][0] = 0;
     shared->words[0][1] = 0;
     deadline_after(&deadline, 50);
+    wine_fsync_waitv_registry_init(&shared->registry);
     result = wine_fsync_waitv_wait(&shared->registry, entries, 2, &deadline, CLOCK_MONOTONIC);
     check(result == -1 && errno == ETIMEDOUT, "absolute timeout");
+    {
+        unsigned int word, bucket;
+        for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+            check(__atomic_load_n(&shared->registry.used[word], __ATOMIC_ACQUIRE) == 0,
+                  "timeout path releases every waiter slot");
+        for (bucket = 0; bucket < WINE_FSYNC_WAITV_BUCKETS; ++bucket)
+            for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+                check(__atomic_load_n(&shared->registry.buckets[bucket].slots[word],
+                                      __ATOMIC_ACQUIRE) == 0,
+                      "timeout path removes every keyed bucket registration");
+    }
 
     __atomic_store_n(&shared->words[0][1], 1, __ATOMIC_SEQ_CST);
     result = wine_fsync_waitv_wait(&shared->registry, entries, 2, NULL, CLOCK_MONOTONIC);
