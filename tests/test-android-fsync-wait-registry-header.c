@@ -63,7 +63,9 @@ static int wait_for_keyed_slot(struct shared_test *shared, uint32_t key)
                 __atomic_load_n(&slot->count, __ATOMIC_ACQUIRE) == 2 &&
                 __atomic_load_n(&slot->keys[0], __ATOMIC_RELAXED) == key &&
                 (__atomic_load_n(&shared->registry.buckets[bucket].slots[i >> 6],
-                                 __ATOMIC_ACQUIRE) & bit))
+                                 __ATOMIC_ACQUIRE) & bit) &&
+                (__atomic_load_n(&shared->registry.buckets[bucket].words_seen,
+                                 __ATOMIC_SEQ_CST) & (1u << (i >> 6))))
                 return (int)i;
         }
         usleep(1000);
