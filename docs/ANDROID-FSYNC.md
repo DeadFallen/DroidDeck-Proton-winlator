@@ -107,6 +107,36 @@ The integration harness checks this reference-acquisition and release chain.
 The Android compatibility path probes `FUTEX_WAIT_BITSET`, the ordinary futex operation
 used by this implementation. It does not require the Android `futex_waitv` syscall.
 
+### Shared-memory footprint and scan-cost model
+
+With the current ABI-v3 constants and the 64-bit Android target layout, the fixed registry
+occupies approximately 688,408 bytes (672.3 KiB): primary waiter slots account for
+540,672 bytes, hash buckets for 139,264 bytes, fallback owner slots for 8,192 bytes,
+and the primary/fallback bitmaps plus header for the remainder. This is a fixed shared
+mapping per wineserver registry, not a per-waiter allocation. It is bounded and does not
+grow with session duration.
+
+The notification hot path has bounded summary overhead but data-dependent candidate work:
+
+- A keyed notifier reads at most 16 bitmap words from the selected bucket's sticky
+  `words_seen` summary. It then visits only published slot bits in those words and
+  compares each candidate's exact key list (up to 128 keys) before waking it.
+  Hash collisions therefore affect scan cost, not correctness.
+- The fallback-active check reads the sticky overflow flag first. Without overflow,
+  it examines at most 16 fallback bitmap words ever published; after sticky overflow
+  it returns immediately and broad sequence notification remains enabled.
+- Primary allocation scans at most 1024 owner fields and, only when full, may perform
+  up to 1024 PID/TID liveness probes during reclamation. Fallback allocation has the
+  same table-scale pressure behavior before overflow; after overflow, new fallback
+  registrations take the constant-time early return. These scans are deliberately
+  outside the notifier hot path.
+
+The worst-case keyed bucket can still contain many colliding waiters, so the design does
+not claim constant-time notification. Reducing that candidate work would require a
+different collision/index structure and matched measurements; changing the current
+summary or owner-publication ordering without such evidence risks missed notifications.
+No performance advantage over ESYNC is established.
+
 ### Wait-all rollback
 
 Wait-all may speculatively acquire one or more objects and then discover that a later
@@ -136,7 +166,7 @@ The transformation scripts reject an unexpected Wine commit and use exact source
 A successful transformation means the patch applied; it does not mean Wine compiled or
 ran successfully.
 
-Latest complete source-level validation: [CI run 123](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51052749092) passed registry tests, shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. The integration harness now executes the actual extracted Wine sequence-fallback helper and deterministically covers notification after fallback registration but before sequence snapshot, after snapshot but before object-state recheck, and after the recheck but before `FUTEX_WAIT_BITSET`. The last case verifies that the stale expected sequence prevents sleeping after the notifier has already run. Test hooks compile to no-ops in production. This remains source/host validation only.
+Latest complete source-level validation: [CI run 151](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51099013903) passed registry tests, shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. Coverage includes deterministic lost-wake windows in the extracted Wine sequence-fallback helper, notifier snapshot versus slot reuse, primary and fallback timeout/EINTR cleanup, isolated sticky-overflow behavior, and the post-overflow registration fast path. Test hooks compile to no-ops in production. This remains source/host validation only.
 
 The CI workflow is
 [`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
@@ -150,11 +180,11 @@ Keep these validation levels separate:
 
 | Level | What it establishes | Current status |
 |---|---|---|
-| Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run #147 passed |
-| Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI run #147 passed the complete source workflow; dedicated rollback coverage also passed in prior runs |
-| Patch application | Both transformations match and modify the pinned Wine source | CI run #147 passed |
-| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run #147 passed all integration checks |
-| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run #147 passed; syntax-only, no link |
+| Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run #151 passed |
+| Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI run #151 passed the complete source workflow; dedicated rollback coverage also passed in prior runs |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run #151 passed |
+| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run #151 passed all integration checks |
+| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run #151 passed; syntax-only, no link |
 | Full Android ARM64 Wine compile | Complete Wine/ntdll/wineserver compilation, ABI and link behavior in the target build | Not yet established |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
