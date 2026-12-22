@@ -272,20 +272,19 @@ static inline int wine_fsync_waitv_fallback_active(struct wine_fsync_waitv_regis
             uint64_t owner = __atomic_load_n(&registry->fallback_slots[index].owner,
                                              __ATOMIC_ACQUIRE);
             bits &= bits - 1;
-            if (owner && !(owner & WINE_FSYNC_WAITV_OWNER_RELEASING))
+            if (owner && wine_fsync_waitv_thread_dead(owner & WINE_FSYNC_WAITV_OWNER_MASK))
             {
-                if (!wine_fsync_waitv_thread_dead(owner)) return 1;
+                uint64_t reaper = wine_fsync_waitv_owner() | WINE_FSYNC_WAITV_OWNER_RELEASING;
+                if (__atomic_compare_exchange_n(&registry->fallback_slots[index].owner,
+                                                 &owner, reaper, 0,
+                                                 __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
                 {
-                    uint64_t reaper = wine_fsync_waitv_owner() | WINE_FSYNC_WAITV_OWNER_RELEASING;
-                    if (__atomic_compare_exchange_n(&registry->fallback_slots[index].owner,
-                                                     &owner, reaper, 0,
-                                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-                    {
-                        WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED);
-                        wine_fsync_waitv_fallback_clear(registry, index);
-                    }
+                    WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED);
+                    wine_fsync_waitv_fallback_clear(registry, index);
                 }
             }
+            else if (owner && !(owner & WINE_FSYNC_WAITV_OWNER_RELEASING))
+                return 1;
         }
     }
     return 0;
