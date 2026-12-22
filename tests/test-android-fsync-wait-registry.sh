@@ -48,3 +48,24 @@ for required in (
         raise SystemExit("wait-all mutex rollback patch is missing ownership preservation: " + required)
 print("Android FSYNC wait-all rollback source wiring: PASS")
 PY
+
+python3 - "$ROOT/android-fsync-waitv.h" <<'PY'
+import pathlib
+import re
+import sys
+
+header = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+match = re.search(
+    r"static inline int wine_fsync_waitv_fallback_active\\([^)]*\\)\\s*\\{.*?\\n\\}",
+    header,
+    re.S,
+)
+if not match:
+    raise SystemExit("fallback active helper not found")
+body = match.group(0)
+if "wine_fsync_waitv_thread_dead" in body or "syscall(" in body:
+    raise SystemExit("fallback notification hot path must not perform owner-liveness syscalls")
+if "fallback_used[word]" not in body:
+    raise SystemExit("fallback notification hot path must inspect the published bitmap")
+print("Android FSYNC fallback notifier hot-path check: PASS")
+PY
