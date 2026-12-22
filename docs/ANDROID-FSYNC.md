@@ -429,3 +429,12 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - The integration harness fills all 1024 fallback owner slots, publishes the corresponding bitmap and sticky summary, then starts the extracted Wine sequence-fallback waiter. Its registration must fail closed into broad sequence mode and set sticky `fallback_overflow`.
 - The test changes the waited object state, invokes the real notifier path, and verifies the waiter returns successfully. It also verifies fallback-active remains set after the waiter exits, preserving broad notifications for any other untracked waiters after saturation.
 - CI #148 passed the host tests, Android Bionic syntax checks, pinned Wine 11.19 patch application, and complete source-integration harness. This is source-level validation, not device runtime or performance evidence.
+
+
+### CI #149: isolated sticky-overflow proof (2026-12-22)
+
+- CI run #149 passed: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51098344562 (head commit `8f8f2111612b6e9fe7b4623c68772660f4a747ba`). The workflow completed successfully; its selective waiter registration/wake job passed.
+- Strengthened the saturated fallback-table integration regression. After setting sticky overflow, the test now clears every synthetic fallback owner entry and every `fallback_used` bitmap word before asserting that `wine_fsync_waitv_fallback_active()` remains true. This isolates `fallback_overflow` as the sole reason broad sequence notifications remain enabled, rather than accidentally relying on still-published synthetic waiters.
+- The extracted sequence-fallback waiter is then notified through the broad fallback path and completes successfully. The test confirms overflow remains sticky after waiter completion.
+- This is test-only. No production wait logic or shared registry ABI changed. CI #149 includes the complete configured source-level workflow, but does not establish full Android Wine compilation/linking, device runtime behavior, abnormal wineserver crash recovery for existing clients, or FSYNC-vs-ESYNC performance.
+- The next source audit remains focused on allocator/reaper scan cost and lifecycle behavior. Do not optimize the linear scans speculatively; retain the syscall-free notifier hot path and correctness-first fallback behavior.
