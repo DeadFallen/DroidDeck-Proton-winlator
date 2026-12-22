@@ -12,6 +12,7 @@ on:
       - "scripts/port-android-fsync-futex-waitv-emulation.sh"
       - "tests/test-android-fsync-futex-waitv-integration.sh"
       - "tests/test-android-fsync-peer-death-poll.c"
+      - "tests/test-android-fsync-exit-arbitration.c"
       - "android-patch-application.txt"
       - "tests/test-android-fsync-wait-all-rollback.c"
       - "tests/android-fsync-wait-registry-prototype.c"
@@ -52,6 +53,13 @@ jobs:
             tests/test-android-fsync-peer-death-poll.c -o "$RUNNER_TEMP/fsync-peer-death-poll"
           timeout 5s "$RUNNER_TEMP/fsync-peer-death-poll"
 
+      - name: Run local-exit versus server-death arbitration model
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
+            tests/test-android-fsync-exit-arbitration.c -o "$RUNNER_TEMP/fsync-exit-arbitration"
+          timeout 30s "$RUNNER_TEMP/fsync-exit-arbitration"
+
       - name: Install Android NDK r27d for Bionic syntax checks
         run: |
           set -euo pipefail
@@ -70,7 +78,8 @@ jobs:
             tests/test-android-fsync-wait-registry-header.c \
             tests/test-android-fsync-wait-registry-owner-recovery.c \
             tests/test-android-fsync-wait-all-rollback.c \
-            tests/test-android-fsync-peer-death-poll.c
+            tests/test-android-fsync-peer-death-poll.c \
+            tests/test-android-fsync-exit-arbitration.c
           do
             echo "Bionic syntax check: $source"
             "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
