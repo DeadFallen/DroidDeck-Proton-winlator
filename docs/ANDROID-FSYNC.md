@@ -218,3 +218,43 @@ bitmap reads.
 - CI run 128 passed concurrent primary/fallback reaper tests (100 fallback-sweeper rounds), registry and sequence tests, NDK r27d Bionic syntax checks, pinned Wine transformations, and integration checks including shared-memory initialization/cleanup ordering: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51057356208.
 - CI run 129 passed the strengthened shared-memory lifecycle integration assertions: server mapping initialization precedes `atexit` registration, and cleanup order is unmap, close, unlink. Registry/sequence tests, NDK r27d syntax, and pinned Wine transformations also passed: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51060961601.
 - These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
+
+## Repository boundaries and cross-repository changes
+
+Work on this task must remain inside the current repository,
+`DeadFallen/DroidDeck-Proton-winlator`. Do not inspect, edit, configure, trigger
+workflows in, or otherwise start work in neighboring repositories merely because they
+are related, are dependencies, or are convenient reference points. A cross-repository
+change requires a concrete technical reason established from evidence in the current
+repository.
+
+If an issue appears to require a change outside this repository, use this sequence:
+
+1. **Establish necessity.** Identify the specific failure, missing interface, incompatible
+   contract, or other technical blocker. Record evidence from the current repository
+   (source locations, test results, CI output, runtime logs, or reproducible behavior).
+   A suspicion, convenience, or speculative optimization is not sufficient.
+2. **Describe the dependency.** Explain exactly how the current Proton/Winlator work
+   depends on the external repository or component, and why the issue cannot reasonably
+   be solved within this repository.
+3. **Prepare the target-repository record.** Before changing code or configuration there,
+   document the proposed task in the documentation of the repository that would need
+   changes. That record must include:
+   - technical evidence establishing why the change is necessary;
+   - the dependency relationship to this repository and the active task;
+   - the expected scope and files/components likely to change;
+   - expected effect and possible regressions or other risks;
+   - concrete acceptance and verification criteria.
+4. **Stop for separate approval.** Present the evidence and proposed target-repository
+   documentation to the user. Do not begin implementation, modify workflows, create
+   commits, or open/update pull requests in that repository until the user separately
+   approves that work.
+5. **Keep the work separate.** Once approved, perform the external-repository task as a
+   separately scoped activity. Do not treat approval to continue work here as blanket
+   permission to modify other repositories.
+
+This boundary applies equally to source code, submodules, build scripts, CI/CD workflows,
+release configuration, documentation, and pull requests. Reading or modifying a
+neighboring repository is not an automatic part of investigating this repository.
+Any exception must be justified by the documented technical dependency and the user's
+separate approval.
