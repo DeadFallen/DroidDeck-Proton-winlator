@@ -98,7 +98,10 @@ for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
 print("PASS: server registry cleanup and ntdll shared mapping lifecycle")
 PY
   grep -Fq 'wine_fsync_waitv_fallback_active( waitv_registry )' "$NTDLL" || {
-    echo "missing dead-owner-aware fallback notification check" >&2; exit 1;
+    echo "missing dead-owner-aware ntdll fallback notification check" >&2; exit 1;
+  }
+  grep -Fq 'wine_fsync_waitv_fallback_active( waitv_registry )' "$SERVER" || {
+    echo "missing dead-owner-aware wineserver fallback notification check" >&2; exit 1;
   }
   grep -Fq 'fallback_overflow' "$WINE/android/fsync_waitv.h" || {
     echo "missing bounded fallback overflow mode" >&2; exit 1;
