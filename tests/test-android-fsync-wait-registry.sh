@@ -55,14 +55,11 @@ import re
 import sys
 
 header = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-match = re.search(
-    r"static inline int wine_fsync_waitv_fallback_active\\([^)]*\\)\\s*\\{.*?\\n\\}",
-    header,
-    re.S,
-)
-if not match:
+start = header.find("static inline int wine_fsync_waitv_fallback_active(")
+end = header.find("\\n}", start)
+if start < 0 or end < 0:
     raise SystemExit("fallback active helper not found")
-body = match.group(0)
+body = header[start:end + 2]
 if "wine_fsync_waitv_thread_dead" in body or "syscall(" in body:
     raise SystemExit("fallback notification hot path must not perform owner-liveness syscalls")
 if "fallback_used[word]" not in body:
