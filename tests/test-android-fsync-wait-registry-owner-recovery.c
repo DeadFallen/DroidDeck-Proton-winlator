@@ -206,6 +206,7 @@ static void test_concurrent_sweepers(void)
 }
 
 static unsigned int fallback_orphan_slot;
+static int fallback_orphan_tid;
 
 static void verify_fallback_clean(const char *label)
 {
@@ -221,6 +222,18 @@ static void verify_fallback_clean(const char *label)
             exit(1);
         }
     }
+}
+
+static unsigned int find_fallback_slot_by_tid(int tid)
+{
+    unsigned int i;
+    for (i = 0; i < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++i)
+    {
+        uint64_t owner = __atomic_load_n(&registry->fallback_slots[i].owner, __ATOMIC_ACQUIRE);
+        if ((uint32_t)owner == (uint32_t)tid) return i;
+    }
+    check(0, "find fallback slot by owner TID");
+    return 0;
 }
 
 static void wait_for_fallback_owner_exit(unsigned int slot_index)
@@ -239,6 +252,7 @@ static void wait_for_fallback_owner_exit(unsigned int slot_index)
 static void *fallback_register_then_exit(void *unused)
 {
     (void)unused;
+    fallback_orphan_tid = (int)syscall(SYS_gettid);
     int slot = wine_fsync_waitv_fallback_register(registry);
     if (slot < 0) return (void *)1;
     fallback_orphan_slot = (unsigned int)slot;
@@ -249,6 +263,7 @@ static void *fallback_register_release_then_exit(void *unused)
 {
     int slot;
     (void)unused;
+    fallback_orphan_tid = (int)syscall(SYS_gettid);
     slot = wine_fsync_waitv_fallback_register(registry);
     if (slot < 0) return (void *)1;
     fallback_orphan_slot = (unsigned int)slot;
@@ -289,6 +304,8 @@ static void test_fallback_owner_recovery(void)
         if (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED)
         {
             /* The used bit was not published; allocator-side sweep must find the owner. */
+            fallback_orphan_slot = find_fallback_slot_by_tid(fallback_orphan_tid);
+            wait_for_fallback_owner_exit(fallback_orphan_slot);
             wine_fsync_waitv_fallback_sweep_dead(registry);
         }
         else
