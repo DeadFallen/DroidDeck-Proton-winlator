@@ -409,3 +409,13 @@ boundary. It supersedes older "latest CI" references above where they conflict.
   wait cleanup is performed after the sequence helper returns, but the integration
   harness currently asserts successful APC fallback unregister only. A dedicated
   fallback timeout/EINTR unregister test remains a useful next test.
+
+
+### Follow-up audit update (2026-12-22, after CI #145 and #147)
+
+- CI #145 passed the extracted Wine sequence-fallback timeout regression. The test registers a two-entry unkeyed wait vector, waits for the absolute monotonic deadline to expire, verifies `ETIMEDOUT`, and confirms the fallback owner slot is unregistered after return: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51095326264.
+- Added the matching fallback `EINTR` regression. It waits until the fallback waiter is registered, delivers `SIGUSR1` to the worker, verifies the extracted Wine helper returns `EINTR`, and confirms the fallback slot is cleared. Worker result publication uses release/acquire atomics so the test does not rely on an unsynchronized cross-thread read.
+- CI #147 passed the complete source-level workflow for that change: primary selective waiter registry tests, shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, both transformations against the pinned Wine 11.19 commit, and the complete source-integration harness: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51096449680.
+- These are test-only additions. No production wait logic, shared-memory layout, or ABI version changed. No runtime build, WCP packaging, APK build, or installation was performed.
+- The latest confirmed source-level validation is now CI #147. It still does not establish full Android ARM64 Wine compilation/linking, Android device runtime correctness, recovery of already-connected clients after abnormal wineserver death, or performance versus ESYNC.
+- Thread-exit coverage now includes primary keyed cleanup on normal return, timeout and `EINTR`, plus fallback cleanup on APC success, timeout and `EINTR`. Abrupt owner death still relies on deferred dead-owner sweeps; bounded recovery under long-session pressure and PID/TID reuse remain open audit items.
