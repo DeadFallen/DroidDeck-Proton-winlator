@@ -475,3 +475,40 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - Primary-table reclamation remains allocation-pressure-only and scans owner fields across all 1024 slots because owner-first publication intentionally permits a claimed owner before the used bitmap is published. Do not replace this with a used-bitmap-only sweep: that would miss a thread dying in the owner-claimed/pre-publication window. Further optimization requires a separate correctness-preserving design and measured pressure evidence.
 
 - Residual conservative-capacity race identified during source audit: while fallback registration performs its post-sweep full-table check, a concurrent waiter may release a slot after the scan has already examined that index. The registration can then set sticky overflow even though a slot became free during the scan. This cannot cause a missed wake: broad sequence notifications are enabled before the registering thread proceeds. It can cause unnecessary lifetime-long broad wakeups until wineserver restart. Do not clear overflow opportunistically: callers that observed overflow may already be waiting without owner-table registration, so disabling broad notifications would be unsafe. Eliminating this false-positive transition would require coordinated registration/release state, not an unsynchronized flag reset.
+
+
+## Peer-death detection audit (2026-12-22, CI #152)
+
+The pinned Wine 11.19 client uses `fd_socket` as an AF_UNIX `SOCK_STREAM`
+connection for `SCM_RIGHTS` descriptor transfer. `wine_server_send_fd()` writes
+with `sendmsg()`; `wine_server_receive_fd()` reads with `recvmsg()` and treats
+EOF/EPIPE as a reason to terminate the calling Wine thread. That receive path does
+not help a thread already sleeping directly in a process-shared FSYNC futex.
+
+A host regression probe was added at
+`tests/test-android-fsync-peer-death-poll.c`. It queues an `SCM_RIGHTS` message,
+terminates the peer process, then calls `poll()` with `events=0` on the surviving
+endpoint. CI #152 passed this probe, all existing registry and sequence tests,
+Android NDK r27d Bionic syntax checks for the new probe and existing FSYNC test
+translation units, both pinned Wine 11.19 source transformations, and the complete
+source-integration harness:
+https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51130527109.
+The probe establishes host-kernel `POLLHUP` visibility even while ancillary data
+is queued and without requesting or consuming `POLLIN`. It is not an Android
+device-runtime result and does not prove a monitor implementation correct.
+
+The lifecycle audit also found that the existing `process_exiting` global is not a
+general process-exit arbitration mechanism. In the pinned source it is set in the
+self-termination path of `NtTerminateProcess()` only for a null handle; normal
+`process_exit_wrapper()` closes `fd_socket` and calls `exit()`, while
+`abort_process()` calls `_exit()` and bypasses atexit handlers. If a poll monitor
+is introduced, it needs a dedicated atomic lifecycle state published before the
+local socket close, and its process-termination path must be arbitrated against
+normal Wine exit paths. Treating `process_exiting` as that state would be unsafe.
+
+The current evidence supports continuing the monitor design audit, not landing a
+production monitor yet. Remaining gates are: verify Bionic/Android 16 poll behavior
+on the target kernel, settle a race-safe process-exit arbitration design, quantify
+the native-thread/stack cost per Wine process, and add deterministic tests for
+normal local shutdown versus remote peer death. No Proton runtime build, WCP,
+APK, or device install was performed.
