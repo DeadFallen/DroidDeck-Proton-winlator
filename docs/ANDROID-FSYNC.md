@@ -42,6 +42,19 @@ immediately after mapping and exits with an explicit error on mismatch, rather t
 allowing every wait-any operation to fail later. The client and server therefore operate
 on the same registry rather than process-local copies.
 
+On orderly wineserver exit, the registered `shm_cleanup()` handler unmaps and closes the
+companion mapping and unlinks its name. This is an `atexit` cleanup path, not crash recovery:
+`SIGKILL`, kernel termination, or a process crash can leave the shared-memory name behind.
+A subsequent wineserver startup removes a stale companion name before creating a fresh
+registry. Existing client mappings to the old object are not migrated to the new inode.
+Whether every surviving client is reliably torn down and reconnects after an abnormal
+wineserver death is not established by the host tests and remains an explicit runtime
+lifecycle risk.
+
+The integration harness checks that the server fully initializes the companion mapping
+before registering normal-exit cleanup, and that cleanup unmaps, closes, then unlinks it.
+These source-order checks do not prove abnormal-shutdown behavior.
+
 The registry uses fixed-size slots and hash buckets. Each waiter publishes the FSYNC
 shared-memory indices of the objects in its wait vector as stable keys. Each bucket has a
 sticky bitmap-word summary, published with sequentially consistent ordering after its slot bit, so a notifier scans only words
@@ -135,11 +148,11 @@ Keep these validation levels separate:
 
 | Level | What it establishes | Current status |
 |---|---|---|
-| Registry unit/stress tests | Slot allocation, wake matching, recovery/reaper behavior, sparse summaries, and deterministic registration-versus-notifier race windows | CI run 120 passed |
+| Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run 128 passed |
 | Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI has passed these on recent runs |
-| Patch application | Both transformations match and modify the pinned Wine source | CI run 120 passed |
-| Full integration checks | Expected client/server wiring, notifier paths, compile harness and fallback behavior | CI run 120 passed all integration checks |
-| Android Bionic syntax check | Three FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run 120 passed; syntax-only, no link |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run 128 passed |
+| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run 128 passed all integration checks |
+| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run 128 passed; syntax-only, no link |
 | Full Android ARM64 Wine compile | Complete Wine/ntdll/wineserver compilation, ABI and link behavior in the target build | Not yet established |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
@@ -185,6 +198,10 @@ bitmap reads.
   deliberate safe degradation: no waiter is missed, but selective-wake performance is
   reduced until the wineserver restarts.
 - PID/TID reuse remains a limitation for both primary and fallback owner tables.
+- Abnormal wineserver termination can leave the companion shared-memory name behind.
+  Startup removes the stale name and creates a new object, but surviving ntdll mappings still
+  refer to the old inode. Client teardown/reconnect behavior across this scenario has not
+  been established on Android; it remains a runtime lifecycle risk.
 - Host-side harnesses cannot reproduce all Android process-shared futex, Bionic, scheduler,
   wineserver shutdown, or device memory-pressure behavior.
 - CI run 83 passed the original source-integration gate; CI run 87 additionally passed the NDK r27d Bionic syntax-only checks.
@@ -196,4 +213,5 @@ bitmap reads.
 - CI run 111 passed primary waiter-table allocation-pressure recovery, fallback-owner crash-window and allocation-pressure recovery, sticky bitmap summaries, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 120 passed deterministic races where keyed and fallback notification arrives after the bitmap bit but before the sticky summary is published; the waiter-side object recheck closes both windows. The run also passed host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 123 additionally passed the real sequence-fallback helper race scenarios described above: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51052749092.
+- CI run 128 passed concurrent primary/fallback reaper tests (100 fallback-sweeper rounds), registry and sequence tests, NDK r27d Bionic syntax checks, pinned Wine transformations, and integration checks including shared-memory initialization/cleanup ordering: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51057356208.
 - These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
