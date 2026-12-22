@@ -140,6 +140,20 @@ server.write_text(text, encoding="utf-8")
 # Ntdll maps the same registry and carries each object's shared-memory index
 # beside the futex vector. No process-local pointer hashing is needed.
 text = ntdll.read_text(encoding="utf-8")
+# The emulation layer starts with a global notifier wrapper. Once object keys
+# are available, every wake must notify only the matching registry bucket.
+text = replace_function(
+    text,
+    "static inline int futex_wake(",
+    """static inline int futex_wake( int *addr, int val, unsigned int shm_idx )
+{
+#ifdef __ANDROID__
+    android_fsync_notify_waiters( shm_idx, val );
+#endif
+    return syscall( __NR_futex, addr, 1, val, NULL, 0, 0 );
+}""",
+    "ntdll keyed futex wake wrapper",
+)
 # Mixed FSYNC/server waits are not supported by the in-process path. Release
 # acquired FSYNC references and return STATUS_NOT_IMPLEMENTED so sync.c falls
 # back to wineserver for the complete original handle set.
