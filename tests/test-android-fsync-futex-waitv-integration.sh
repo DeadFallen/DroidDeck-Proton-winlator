@@ -430,6 +430,30 @@ static void *get_shm(unsigned int index) { (void)index; return &sequence_word; }
 """ + helper + r"""
 static int sequence_wait_result = -99;
 static int sequence_wait_error;
+static int fallback_timeout_result = -99;
+static int fallback_timeout_error;
+static void *fallback_timeout_waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&apc_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { WINE_FSYNC_WAITV_NO_KEY, WINE_FSYNC_WAITV_NO_KEY };
+    struct timespec now;
+    struct timespec64 deadline;
+    (void)unused;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    deadline.tv_sec = now.tv_sec;
+    deadline.tv_nsec = now.tv_nsec + 100000000;
+    if (deadline.tv_nsec >= 1000000000)
+    {
+        ++deadline.tv_sec;
+        deadline.tv_nsec -= 1000000000;
+    }
+    fallback_timeout_result = android_futex_wait_multiple(futexes, 2, keys, &deadline, CLOCK_MONOTONIC);
+    fallback_timeout_error = errno;
+    return NULL;
+}
 static void *sequence_fallback_waiter(void *unused)
 {
     struct wine_futex_waitv futexes[2] = {
@@ -605,6 +629,24 @@ int main(void)
     if (wait_result != 1 || wait_error == ETIMEDOUT) return 10;
     if (wine_fsync_waitv_fallback_active(waitv_registry)) return 11;
     puts("PASS: APC/no-key fallback wakes through shared sequence futex");
+
+    /* Timeout must unregister the fallback owner even when no object is signaled. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    object_word = 0;
+    apc_word = 0;
+    fallback_timeout_result = -99;
+    fallback_timeout_error = 0;
+    if (pthread_create(&thread, NULL, fallback_timeout_waiter, NULL)) return 17;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (wine_fsync_waitv_fallback_active(waitv_registry)) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 18;
+    if (pthread_join(thread, NULL)) return 19;
+    if (fallback_timeout_result != -1 || fallback_timeout_error != ETIMEDOUT) return 20;
+    if (wine_fsync_waitv_fallback_active(waitv_registry)) return 21;
+    puts("PASS: fallback timeout unregisters its owner slot");
 
     /*
      * Wine wait-all waits on each object in sequence. A one-entry vector uses
