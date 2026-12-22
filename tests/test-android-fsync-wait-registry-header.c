@@ -2,6 +2,7 @@
 struct shared_test;
 static struct shared_test *race_shared;
 static void test_hook(unsigned int stage);
+static void check(int condition, const char *message);
 #define WINE_FSYNC_WAITV_TEST_HOOK(stage) test_hook(stage)
 #include "../android-fsync-waitv.h"
 
@@ -54,7 +55,6 @@ static void test_registration_notification_races(struct shared_test *shared)
 {
     pthread_t thread;
     unsigned int attempt;
-    int status;
 
     wine_fsync_waitv_registry_init(&shared->registry);
     shared->race_word[0] = shared->race_word[1] = 0;
