@@ -449,8 +449,12 @@ static void *fallback_eintr_waiter(void *unused)
     };
     uint32_t keys[2] = { WINE_FSYNC_WAITV_NO_KEY, WINE_FSYNC_WAITV_NO_KEY };
     (void)unused;
-    fallback_eintr_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
-    fallback_eintr_error = errno;
+    {
+        int result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+        int error = errno;
+        __atomic_store_n(&fallback_eintr_error, error, __ATOMIC_RELEASE);
+        __atomic_store_n(&fallback_eintr_result, result, __ATOMIC_RELEASE);
+    }
     return NULL;
 }
 static void *fallback_timeout_waiter(void *unused)
