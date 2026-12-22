@@ -461,6 +461,41 @@ static void test_dead_slot_sweep(struct shared_test *shared)
           "dead waiter slot reclaimed");
 }
 
+static void test_sparse_word_summaries(struct shared_test *shared)
+{
+    const uint32_t key = 0x2468aceu;
+    unsigned int bucket = wine_fsync_waitv_bucket_for(key);
+    struct wine_fsync_waitv_slot *slot = &shared->registry.slots[64];
+    unsigned int i;
+    int fallback_slot;
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    __atomic_store_n(&slot->owner, wine_fsync_waitv_owner(), __ATOMIC_RELEASE);
+    __atomic_store_n(&slot->futex_word, 2, __ATOMIC_RELEASE);
+    __atomic_store_n(&slot->keys[0], key, __ATOMIC_RELAXED);
+    __atomic_store_n(&slot->count, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&shared->registry.buckets[bucket].words_seen, 1u << 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&shared->registry.buckets[bucket].slots[1], 1ull, __ATOMIC_RELEASE);
+    check(wine_fsync_waitv_wake(&shared->registry, key, INT_MAX) == 1,
+          "sparse wake summary reaches a waiter in bitmap word 1");
+    check(__atomic_load_n(&slot->futex_word, __ATOMIC_ACQUIRE) == 3,
+          "sparse summary marks the high-word waiter as woken");
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    for (i = 0; i < 64; ++i)
+        __atomic_store_n(&shared->registry.fallback_slots[i].owner,
+                         wine_fsync_waitv_owner(), __ATOMIC_RELEASE);
+    fallback_slot = wine_fsync_waitv_fallback_register(&shared->registry);
+    check(fallback_slot == 64, "fallback allocator reaches bitmap word 1");
+    check(__atomic_load_n(&shared->registry.fallback_words_seen, __ATOMIC_ACQUIRE) & (1u << 1),
+          "fallback summary publishes bitmap word 1");
+    check(wine_fsync_waitv_fallback_active(&shared->registry),
+          "fallback summary finds active waiter in bitmap word 1");
+    wine_fsync_waitv_fallback_unregister(&shared->registry, (unsigned int)fallback_slot);
+    check(!wine_fsync_waitv_fallback_active(&shared->registry),
+          "fallback summary reports empty bitmap after unregister");
+}
+
 int main(void)
 {
     struct shared_test *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
@@ -472,6 +507,7 @@ int main(void)
     test_slot_reuse(shared);
     test_eintr(shared);
     test_dead_slot_sweep(shared);
+    test_sparse_word_summaries(shared);
     puts("Android FSYNC shared selective registry header: PASS");
     return 0;
 }
