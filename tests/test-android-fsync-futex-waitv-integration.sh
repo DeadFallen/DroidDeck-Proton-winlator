@@ -121,7 +121,7 @@ if not server_notify_calls or any("INT_MAX" not in args for args in server_notif
 
 # All object futex wake callsites in ntdll must carry the stable shared index.
 object_wakes = re.findall(
-    r"futex_wake\s*\(\s*&(semaphore->count|event->signaled|mutex->tid)\s*,[^;]*\);",
+    r"futex_wake\s*\(\s*&(?:semaphore->count|event->signaled|mutex->tid)\s*,[^;]*\);",
     ntdll)
 if not object_wakes or ntdll.count("futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );") != 1:
     raise SystemExit("semaphore wake is not keyed or missing")
