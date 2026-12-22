@@ -21,8 +21,10 @@
 #define WINE_FSYNC_WAITV_BUCKETS     1024u
 #define WINE_FSYNC_WAITV_KEYS        128u
 #define WINE_FSYNC_WAITV_WORDS       (WINE_FSYNC_WAITV_SLOTS / 64u)
+#define WINE_FSYNC_WAITV_FALLBACK_SLOTS 1024u
+#define WINE_FSYNC_WAITV_FALLBACK_WORDS (WINE_FSYNC_WAITV_FALLBACK_SLOTS / 64u)
 #define WINE_FSYNC_WAITV_NO_KEY      UINT32_MAX
-#define WINE_FSYNC_WAITV_VERSION     1u
+#define WINE_FSYNC_WAITV_VERSION     2u
 #define WINE_FSYNC_WAITV_MAGIC       UINT64_C(0x5741495456524547)
 
 struct wine_fsync_waitv_entry
@@ -46,13 +48,20 @@ struct wine_fsync_waitv_slot
     uint32_t keys[WINE_FSYNC_WAITV_KEYS];
 };
 
+struct wine_fsync_waitv_fallback_slot
+{
+    uint64_t owner; /* PID/TID; high bit marks a cleanup owner. */
+};
+
 struct wine_fsync_waitv_registry
 {
     uint64_t magic;
     uint32_t version;
     uint32_t generation;
-    uint32_t fallback_waiters;
+    uint32_t fallback_overflow;
     uint32_t reserved;
+    uint64_t fallback_used[WINE_FSYNC_WAITV_FALLBACK_WORDS];
+    struct wine_fsync_waitv_fallback_slot fallback_slots[WINE_FSYNC_WAITV_FALLBACK_SLOTS];
     uint64_t used[WINE_FSYNC_WAITV_WORDS];
     struct wine_fsync_waitv_bucket buckets[WINE_FSYNC_WAITV_BUCKETS];
     struct wine_fsync_waitv_slot slots[WINE_FSYNC_WAITV_SLOTS];
@@ -115,6 +124,11 @@ static inline int wine_fsync_waitv_changed(const struct wine_fsync_waitv_entry *
 #define WINE_FSYNC_WAITV_TEST_RELEASE_CLAIMED 2u
 #define WINE_FSYNC_WAITV_TEST_USED_CLEARED 3u
 #define WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED 4u
+#define WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED 5u
+#define WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED 6u
+#define WINE_FSYNC_WAITV_TEST_FALLBACK_RELEASE_CLAIMED 7u
+#define WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED 8u
+#define WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED 9u
 #ifndef WINE_FSYNC_WAITV_TEST_HOOK
 #define WINE_FSYNC_WAITV_TEST_HOOK(stage) ((void)0)
 #endif
@@ -155,6 +169,15 @@ static inline void wine_fsync_waitv_cleanup_claimed(struct wine_fsync_waitv_regi
     __atomic_store_n(&slot->owner, 0, __ATOMIC_RELEASE);
 }
 
+static inline void wine_fsync_waitv_fallback_clear(struct wine_fsync_waitv_registry *registry,
+                                                        unsigned int index)
+{
+    __atomic_and_fetch(&registry->fallback_used[index >> 6],
+                       ~(1ull << (index & 63)), __ATOMIC_RELEASE);
+    WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED);
+    __atomic_store_n(&registry->fallback_slots[index].owner, 0, __ATOMIC_RELEASE);
+}
+
 static inline int wine_fsync_waitv_thread_dead(uint64_t owner)
 {
     uint32_t pid = (uint32_t)((owner & WINE_FSYNC_WAITV_OWNER_MASK) >> 32);
@@ -167,6 +190,105 @@ static inline int wine_fsync_waitv_thread_dead(uint64_t owner)
     dead = result == -1 && errno == ESRCH;
     errno = saved_errno;
     return dead;
+}
+
+static inline void wine_fsync_waitv_fallback_sweep_dead(struct wine_fsync_waitv_registry *registry)
+{
+    unsigned int index;
+    uint64_t reaper = wine_fsync_waitv_owner() | WINE_FSYNC_WAITV_OWNER_RELEASING;
+
+    for (index = 0; index < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++index)
+    {
+        struct wine_fsync_waitv_fallback_slot *slot = &registry->fallback_slots[index];
+        uint64_t owner = __atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE);
+        uint64_t identity = owner & WINE_FSYNC_WAITV_OWNER_MASK;
+
+        if (!owner || !wine_fsync_waitv_thread_dead(identity)) continue;
+        if (__atomic_compare_exchange_n(&slot->owner, &owner, reaper, 0,
+                                         __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+        {
+            WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED);
+            wine_fsync_waitv_fallback_clear(registry, index);
+        }
+    }
+}
+
+static inline int wine_fsync_waitv_fallback_register(struct wine_fsync_waitv_registry *registry)
+{
+    unsigned int index;
+    uint64_t owner = wine_fsync_waitv_owner();
+
+retry:
+    for (index = 0; index < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++index)
+    {
+        uint64_t free_owner = 0;
+        if (!__atomic_compare_exchange_n(&registry->fallback_slots[index].owner,
+                                         &free_owner, owner, 0,
+                                         __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+            continue;
+        WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED);
+        __atomic_or_fetch(&registry->fallback_used[index >> 6],
+                          1ull << (index & 63), __ATOMIC_RELEASE);
+        WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED);
+        return (int)index;
+    }
+
+    wine_fsync_waitv_fallback_sweep_dead(registry);
+    for (index = 0; index < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++index)
+        if (!__atomic_load_n(&registry->fallback_slots[index].owner, __ATOMIC_ACQUIRE))
+            goto retry;
+
+    /* Capacity exhaustion degrades to broad wakeups, never to missed wakes. */
+    __atomic_store_n(&registry->fallback_overflow, 1, __ATOMIC_RELEASE);
+    return -1;
+}
+
+static inline void wine_fsync_waitv_fallback_unregister(struct wine_fsync_waitv_registry *registry,
+                                                          unsigned int index)
+{
+    struct wine_fsync_waitv_fallback_slot *slot = &registry->fallback_slots[index];
+    uint64_t owner = wine_fsync_waitv_owner();
+
+    if (!__atomic_compare_exchange_n(&slot->owner, &owner,
+                                     owner | WINE_FSYNC_WAITV_OWNER_RELEASING, 0,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+        return;
+    WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_RELEASE_CLAIMED);
+    wine_fsync_waitv_fallback_clear(registry, index);
+}
+
+static inline int wine_fsync_waitv_fallback_active(struct wine_fsync_waitv_registry *registry)
+{
+    unsigned int word;
+
+    if (__atomic_load_n(&registry->fallback_overflow, __ATOMIC_ACQUIRE)) return 1;
+    for (word = 0; word < WINE_FSYNC_WAITV_FALLBACK_WORDS; ++word)
+    {
+        uint64_t bits = __atomic_load_n(&registry->fallback_used[word], __ATOMIC_ACQUIRE);
+        while (bits)
+        {
+            unsigned int bit = (unsigned int)__builtin_ctzll(bits);
+            unsigned int index = word * 64 + bit;
+            uint64_t owner = __atomic_load_n(&registry->fallback_slots[index].owner,
+                                             __ATOMIC_ACQUIRE);
+            bits &= bits - 1;
+            if (owner && !(owner & WINE_FSYNC_WAITV_OWNER_RELEASING))
+            {
+                if (!wine_fsync_waitv_thread_dead(owner)) return 1;
+                {
+                    uint64_t reaper = wine_fsync_waitv_owner() | WINE_FSYNC_WAITV_OWNER_RELEASING;
+                    if (__atomic_compare_exchange_n(&registry->fallback_slots[index].owner,
+                                                     &owner, reaper, 0,
+                                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+                    {
+                        WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED);
+                        wine_fsync_waitv_fallback_clear(registry, index);
+                    }
+                }
+            }
+        }
+    }
+    return 0;
 }
 
 static inline void wine_fsync_waitv_sweep_dead(struct wine_fsync_waitv_registry *registry)
