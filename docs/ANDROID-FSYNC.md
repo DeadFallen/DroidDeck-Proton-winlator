@@ -169,4 +169,7 @@ source-level steps. Those actions require a separate explicit go-ahead.
 - PID/TID reuse remains a limitation for both primary and fallback owner tables.
 - Host-side harnesses cannot reproduce all Android process-shared futex, Bionic, scheduler,
   wineserver shutdown, or device memory-pressure behavior.
-- CI run 83 passed the original source-integration gate; CI run 87 additionally passed the NDK r27d Bionic syntax-only checks. Neither replaces a complete Android ARM64 Wine build or on-device runtime validation.
+- CI run 83 passed the original source-integration gate; CI run 87 additionally passed the NDK r27d Bionic syntax-only checks.
+- CI run 94 passed the initial crash-recoverable fallback-owner implementation and its host/NDK tests.
+- CI run 99 passed the follow-up notifier-side recovery, including both wineserver and ntdll fallback notification wiring, the pinned Wine 11.19 transformations, host tests, and NDK r27d syntax checks.
+- These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
