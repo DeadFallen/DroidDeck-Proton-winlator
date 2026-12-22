@@ -68,7 +68,7 @@ not prove immunity to PID/TID reuse; this remains an explicit open issue.
 - Multi-object keyed waits register in per-object hash buckets.
 - Signalers wake slots matching the relevant FSYNC shared-memory index.
 - Waiters rescan the vector and recheck object state after wakeups.
-- Unknown/unkeyed entries and registry exhaustion use the shared sequence futex fallback. Each fallback waiter owns a recoverable PID/TID slot in a separate shared table; dead owners are reclaimed by the wineserver notifier.
+- Unknown/unkeyed entries and registry exhaustion use the shared sequence futex fallback. Each fallback waiter owns a recoverable PID/TID slot in a separate shared table. The notifier's hot path checks only the published bitmap and performs no owner-liveness syscalls; dead owners are reclaimed when fallback-table allocation pressure triggers a sweep.
 - APC entries are unkeyed. Multi-object APC waits therefore use the sequence fallback;
   notifier paths advance and wake that sequence while fallback waiters exist.
 - Mixed FSYNC/server-object waits release acquired FSYNC references and fall back to the
@@ -159,9 +159,10 @@ source-level steps. Those actions require a separate explicit go-ahead.
 - APC waits depend on the sequence fallback notifier being paired with every relevant
   notification path.
 - Sequence-fallback waiters are tracked in a separate 1024-entry PID/TID owner table
-  with a shared bitmap. The wineserver notifier checks live owners and reclaims dead ones;
+  with a shared bitmap. The wineserver notifier checks the published bitmap without probing each owner; fallback-table allocation pressure triggers dead-owner reclamation;
   registration and release use the same crash-recoverable owner/reaper protocol as the
-  primary keyed registry. This adds 8,320 bytes to the shared registry.
+  primary keyed registry. Stale crash entries may temporarily keep broad sequence
+  notifications enabled until a fallback-table sweep reclaims them. This adds 8,320 bytes to the shared registry.
 - If all fallback-owner slots are occupied, `fallback_overflow` is set permanently for
   that wineserver lifetime and notifications keep using broad sequence wakeups. This is a
   deliberate safe degradation: no waiter is missed, but selective-wake performance is
