@@ -59,6 +59,7 @@ check_registry() {
   done
   python3 - "$SERVER" "$NTDLL" <<'PY'
 import pathlib
+import re
 import sys
 
 server = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
@@ -112,7 +113,22 @@ for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
               "wine_fsync_waitv_registry_valid( waitv_registry )"):
     if token not in init:
         raise SystemExit("ntdll registry attachment missing: " + token)
-print("PASS: server registry cleanup and ntdll shared mapping lifecycle")
+
+# Every current server notifier callsite wakes all matching keyed waiters.
+server_notify_calls = re.findall(r"android_fsync_notify_waiters\\s*\\(([^;]*)\\);", server)
+if not server_notify_calls or any("INT_MAX" not in args for args in server_notify_calls):
+    raise SystemExit("server notifier callsites must retain INT_MAX wake capacity")
+
+# All object futex wake callsites in ntdll must carry the stable shared index.
+object_wakes = re.findall(
+    r"futex_wake\\s*\\(\\s*&(semaphore->count|event->signaled|mutex->tid)\\s*,[^;]*\\);",
+    ntdll)
+if not object_wakes or ntdll.count("futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );") != 1:
+    raise SystemExit("semaphore wake is not keyed or missing")
+for expr in object_wakes:
+    if "obj.shm_idx" not in expr:
+        raise SystemExit("ntdll object wake is missing its stable shared-memory key")
+print("PASS: server registry cleanup, ntdll mapping, and keyed wake capacity")
 PY
   grep -Fq 'wine_fsync_waitv_fallback_active( waitv_registry )' "$NTDLL" || {
     echo "missing dead-owner-aware ntdll fallback notification check" >&2; exit 1;
