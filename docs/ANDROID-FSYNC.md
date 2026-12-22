@@ -384,3 +384,28 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - Never turn an isolated game's launch failure into a broad FSYNC diagnosis without
   evidence. Previous logs showed FSYNC startup, but one title failed both with and
   without FSYNC; that does not establish an FSYNC regression.
+
+
+### Follow-up audit update (2026-12-22, after CI #143)
+
+- CI #143 passed the new EINTR cleanup assertions: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51092195094.
+  The test waits for the child's keyed slot publication before delivering SIGUSR1,
+  verifies EINTR reaches the caller, and checks all primary used bits and bucket
+  membership words are cleared after the error return.
+- The timeout regression now also checks complete primary-registry cleanup after
+  ETIMEDOUT: all primary used words and all bucket membership words must be zero.
+  This is test-only coverage; no production wait behavior or shared ABI layout changed.
+- CI #144 is running for the timeout cleanup assertions:
+  https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51093564918.
+  At the latest check, host registry and sequence tests and NDK r27d Bionic syntax
+  checks passed; pinned Wine patch application and integration validation were still
+  in progress. Do not mark #144 passed until GitHub reports a completed success.
+- Current branch head at this checkpoint:
+  `08af81d30e50d4be5b8388ebd71c91facf616473`.
+- Thread-exit audit so far: normal return, timeout and EINTR in the primary keyed
+  wait helper all execute `wine_fsync_waitv_release()`; abrupt process/thread death
+  skips normal release and relies on allocation-pressure or explicit dead-owner sweeps.
+  Existing SIGKILL dead-slot test covers primary owner reclamation. Fallback sequence
+  wait cleanup is performed after the sequence helper returns, but the integration
+  harness currently asserts successful APC fallback unregister only. A dedicated
+  fallback timeout/EINTR unregister test remains a useful next test.
