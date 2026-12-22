@@ -234,7 +234,7 @@ retry:
         __atomic_or_fetch(&registry->fallback_used[index >> 6],
                           1ull << (index & 63), __ATOMIC_RELEASE);
         __atomic_or_fetch(&registry->fallback_words_seen, 1u << (index >> 6),
-                          __ATOMIC_RELEASE);
+                          __ATOMIC_SEQ_CST);
         WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED);
         return (int)index;
     }
@@ -275,7 +275,7 @@ static inline int wine_fsync_waitv_fallback_active(struct wine_fsync_waitv_regis
      * can cause harmless extra scans but cannot hide a live fallback waiter.
      * Dead owners are reclaimed on fallback-table allocation pressure.
      */
-    words = __atomic_load_n(&registry->fallback_words_seen, __ATOMIC_ACQUIRE);
+    words = __atomic_load_n(&registry->fallback_words_seen, __ATOMIC_SEQ_CST);
     while (words)
     {
         unsigned int word = (unsigned int)__builtin_ctz(words);
@@ -354,7 +354,7 @@ static inline int wine_fsync_waitv_wake(struct wine_fsync_waitv_registry *regist
 
     if (!wine_fsync_waitv_registry_valid(registry) || max_wake <= 0) return 0;
 
-    words = __atomic_load_n(&registry->buckets[bucket_index].words_seen, __ATOMIC_ACQUIRE);
+    words = __atomic_load_n(&registry->buckets[bucket_index].words_seen, __ATOMIC_SEQ_CST);
     while (words)
     {
         unsigned int word = (unsigned int)__builtin_ctz(words);
@@ -461,7 +461,7 @@ static inline int wine_fsync_waitv_wait(struct wine_fsync_waitv_registry *regist
             __atomic_or_fetch(&registry->buckets[bucket].slots[word],
                               1ull << (slot_index & 63), __ATOMIC_SEQ_CST);
             __atomic_or_fetch(&registry->buckets[bucket].words_seen, 1u << word,
-                              __ATOMIC_RELEASE);
+                              __ATOMIC_SEQ_CST);
         }
     }
 
