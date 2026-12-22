@@ -11,6 +11,7 @@ on:
       - "scripts/port-android-fsync-wait-registry.sh"
       - "scripts/port-android-fsync-futex-waitv-emulation.sh"
       - "tests/test-android-fsync-futex-waitv-integration.sh"
+      - "tests/test-android-fsync-peer-death-poll.c"
       - "android-patch-application.txt"
       - "tests/test-android-fsync-wait-all-rollback.c"
       - "tests/android-fsync-wait-registry-prototype.c"
@@ -44,6 +45,13 @@ jobs:
       - name: Run shared-sequence baseline tests
         run: bash tests/test-android-fsync-futex-waitv.sh
 
+      - name: Run wineserver peer-death poll probe
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
+            tests/test-android-fsync-peer-death-poll.c -o "$RUNNER_TEMP/fsync-peer-death-poll"
+          timeout 5s "$RUNNER_TEMP/fsync-peer-death-poll"
+
       - name: Install Android NDK r27d for Bionic syntax checks
         run: |
           set -euo pipefail
@@ -61,7 +69,8 @@ jobs:
           for source in \
             tests/test-android-fsync-wait-registry-header.c \
             tests/test-android-fsync-wait-registry-owner-recovery.c \
-            tests/test-android-fsync-wait-all-rollback.c
+            tests/test-android-fsync-wait-all-rollback.c \
+            tests/test-android-fsync-peer-death-poll.c
           do
             echo "Bionic syntax check: $source"
             "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
