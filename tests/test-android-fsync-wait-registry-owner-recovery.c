@@ -397,6 +397,33 @@ static void test_fallback_owner_recovery(void)
     }
 }
 
+static void test_primary_allocation_pressure(void)
+{
+    pthread_t owner;
+    uint64_t dead_owner;
+    unsigned int i;
+    int slot;
+
+    wine_fsync_waitv_registry_init(registry);
+    check(!pthread_create(&owner, NULL, register_orphan_then_exit, NULL),
+          "create primary orphan for allocation-pressure sweep");
+    check(!pthread_join(owner, NULL), "join primary orphan for allocation-pressure sweep");
+    wait_for_slot_owner_exit(orphan_slot);
+    dead_owner = __atomic_load_n(&registry->slots[orphan_slot].owner, __ATOMIC_ACQUIRE);
+    check(dead_owner != 0, "dead primary owner remains published before pressure sweep");
+    for (i = 0; i < WINE_FSYNC_WAITV_SLOTS; ++i)
+    {
+        if (i != orphan_slot)
+            __atomic_store_n(&registry->slots[i].owner, dead_owner, __ATOMIC_RELEASE);
+        __atomic_or_fetch(&registry->used[i >> 6], 1ull << (i & 63), __ATOMIC_RELEASE);
+    }
+
+    slot = wine_fsync_waitv_allocate(registry);
+    check(slot >= 0, "primary allocation pressure reclaims dead owners");
+    wine_fsync_waitv_release(registry, (unsigned int)slot);
+    verify_clean("primary allocation-pressure recovery");
+}
+
 int main(void)
 {
     registry = mmap(NULL, sizeof(*registry), PROT_READ | PROT_WRITE,
@@ -411,6 +438,7 @@ int main(void)
               "dead cleaner after used clear is reclaimed");
     test_reaper_death_takeover();
     test_concurrent_sweepers();
+    test_primary_allocation_pressure();
     test_fallback_owner_recovery();
     puts("Android FSYNC owner recovery, fallback recovery, and concurrent reaper tests: PASS");
     return 0;
