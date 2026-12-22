@@ -302,20 +302,13 @@ static void test_fallback_owner_recovery(void)
         injected_stage = 0;
 
         if (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED)
-        {
-            /* The used bit was not published; allocator-side sweep must find the owner. */
             fallback_orphan_slot = find_fallback_slot_by_tid(fallback_orphan_tid);
-            wait_for_fallback_owner_exit(fallback_orphan_slot);
+        wait_for_fallback_owner_exit(fallback_orphan_slot);
+        if (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED)
             wine_fsync_waitv_fallback_sweep_dead(registry);
-        }
-        else
-        {
-            wait_for_fallback_owner_exit(fallback_orphan_slot);
-            wine_fsync_waitv_fallback_sweep_dead(registry);
-        }
-        verify_fallback_clean("fallback crash window recovered");
         check(!wine_fsync_waitv_fallback_active(registry),
-              "dead fallback waiter is not reported active");
+              "notifier scan reclaims dead fallback owner");
+        verify_fallback_clean("fallback crash window recovered");
     }
 
     {
@@ -330,7 +323,8 @@ static void test_fallback_owner_recovery(void)
         check(!pthread_join(thread, NULL), "join faulting fallback reaper");
         injected_stage = 0;
         wait_for_fallback_owner_exit(fallback_orphan_slot);
-        wine_fsync_waitv_fallback_sweep_dead(registry);
+        check(!wine_fsync_waitv_fallback_active(registry),
+              "notifier scan takes over dead fallback reaper");
         verify_fallback_clean("dead fallback reaper takeover");
     }
 
