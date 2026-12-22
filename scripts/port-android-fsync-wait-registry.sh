@@ -125,7 +125,7 @@ text = replace_function(
     """static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
 {
     wine_fsync_waitv_wake( waitv_registry, shm_idx, max_wake );
-    if (__atomic_load_n( &waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE ))
+    if (wine_fsync_waitv_fallback_active( waitv_registry ))
     {
         uint32_t *sequence = get_shm( 0 );
         __atomic_add_fetch( sequence, 1, __ATOMIC_RELEASE );
