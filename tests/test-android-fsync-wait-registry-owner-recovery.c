@@ -205,6 +205,133 @@ static void test_concurrent_sweepers(void)
     }
 }
 
+static unsigned int fallback_orphan_slot;
+
+static void verify_fallback_clean(const char *label)
+{
+    unsigned int i;
+    for (i = 0; i < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++i)
+    {
+        uint64_t owner = __atomic_load_n(&registry->fallback_slots[i].owner, __ATOMIC_ACQUIRE);
+        uint64_t bit = __atomic_load_n(&registry->fallback_used[i >> 6], __ATOMIC_ACQUIRE);
+        if (owner || (bit & (1ull << (i & 63))))
+        {
+            fprintf(stderr, "FAIL: %s fallback slot=%u owner=%#llx bit=%#llx\\n",
+                    label, i, (unsigned long long)owner, (unsigned long long)bit);
+            exit(1);
+        }
+    }
+}
+
+static void wait_for_fallback_owner_exit(unsigned int slot_index)
+{
+    uint64_t owner = __atomic_load_n(&registry->fallback_slots[slot_index].owner,
+                                     __ATOMIC_ACQUIRE);
+    unsigned int attempt;
+    for (attempt = 0; attempt < 1000000; ++attempt)
+    {
+        if (wine_fsync_waitv_thread_dead(owner & WINE_FSYNC_WAITV_OWNER_MASK)) return;
+        sched_yield();
+    }
+    check(0, "fallback owner TID is fully gone before reaping");
+}
+
+static void *fallback_register_then_exit(void *unused)
+{
+    (void)unused;
+    int slot = wine_fsync_waitv_fallback_register(registry);
+    if (slot < 0) return (void *)1;
+    fallback_orphan_slot = (unsigned int)slot;
+    return NULL;
+}
+
+static void *fallback_reap_worker(void *unused)
+{
+    (void)unused;
+    wine_fsync_waitv_fallback_sweep_dead(registry);
+    return NULL;
+}
+
+static void test_fallback_owner_recovery(void)
+{
+    const unsigned int crash_stages[] = {
+        WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED,
+        WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED,
+        WINE_FSYNC_WAITV_TEST_FALLBACK_RELEASE_CLAIMED,
+        WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED
+    };
+    unsigned int n;
+
+    for (n = 0; n < sizeof(crash_stages) / sizeof(crash_stages[0]); ++n)
+    {
+        pthread_t thread;
+        injected_stage = crash_stages[n];
+        check(!pthread_create(&thread, NULL, fallback_register_then_exit, NULL),
+              "create fallback crash-injection thread");
+        check(!pthread_join(thread, NULL), "join fallback crash-injection thread");
+        injected_stage = 0;
+
+        if (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED)
+        {
+            /* The used bit was not published; allocator-side sweep must find the owner. */
+            wine_fsync_waitv_fallback_sweep_dead(registry);
+        }
+        else
+        {
+            wait_for_fallback_owner_exit(fallback_orphan_slot);
+            wine_fsync_waitv_fallback_sweep_dead(registry);
+        }
+        verify_fallback_clean("fallback crash window recovered");
+        check(!wine_fsync_waitv_fallback_active(registry),
+              "dead fallback waiter is not reported active");
+    }
+
+    {
+        pthread_t thread;
+        check(!pthread_create(&thread, NULL, fallback_register_then_exit, NULL),
+              "create fallback orphan owner");
+        check(!pthread_join(thread, NULL), "join fallback orphan owner");
+        wait_for_fallback_owner_exit(fallback_orphan_slot);
+        injected_stage = WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED;
+        check(!pthread_create(&thread, NULL, fallback_reap_worker, NULL),
+              "create faulting fallback reaper");
+        check(!pthread_join(thread, NULL), "join faulting fallback reaper");
+        injected_stage = 0;
+        wait_for_fallback_owner_exit(fallback_orphan_slot);
+        wine_fsync_waitv_fallback_sweep_dead(registry);
+        verify_fallback_clean("dead fallback reaper takeover");
+    }
+
+    {
+        unsigned int i;
+        int slot;
+        for (i = 0; i < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++i)
+        {
+            uint64_t zero = 0;
+            check(__atomic_compare_exchange_n(&registry->fallback_slots[i].owner, &zero,
+                                               wine_fsync_waitv_owner(), 0,
+                                               __ATOMIC_ACQ_REL, __ATOMIC_RELAXED),
+                  "fill fallback table for overflow test");
+            __atomic_or_fetch(&registry->fallback_used[i >> 6],
+                              1ull << (i & 63), __ATOMIC_RELEASE);
+        }
+        slot = wine_fsync_waitv_fallback_register(registry);
+        check(slot == -1, "full fallback table enters overflow mode");
+        check(wine_fsync_waitv_fallback_active(registry),
+              "overflow mode keeps broad sequence wakeups active");
+    }
+
+    wine_fsync_waitv_registry_init(registry);
+    {
+        int slot = wine_fsync_waitv_fallback_register(registry);
+        check(slot >= 0, "fallback slot can be allocated after reset");
+        check(wine_fsync_waitv_fallback_active(registry), "live fallback waiter is active");
+        wine_fsync_waitv_fallback_unregister(registry, (unsigned int)slot);
+        check(!wine_fsync_waitv_fallback_active(registry), "released fallback waiter is inactive");
+        verify_fallback_clean("normal fallback unregister");
+    }
+}
+
 int main(void)
 {
     registry = mmap(NULL, sizeof(*registry), PROT_READ | PROT_WRITE,
@@ -219,6 +346,7 @@ int main(void)
               "dead cleaner after used clear is reclaimed");
     test_reaper_death_takeover();
     test_concurrent_sweepers();
-    puts("Android FSYNC owner recovery and concurrent reaper tests: PASS");
+    test_fallback_owner_recovery();
+    puts("Android FSYNC owner recovery, fallback recovery, and concurrent reaper tests: PASS");
     return 0;
 }
