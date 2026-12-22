@@ -245,6 +245,17 @@ static void *fallback_register_then_exit(void *unused)
     return NULL;
 }
 
+static void *fallback_register_release_then_exit(void *unused)
+{
+    int slot;
+    (void)unused;
+    slot = wine_fsync_waitv_fallback_register(registry);
+    if (slot < 0) return (void *)1;
+    fallback_orphan_slot = (unsigned int)slot;
+    wine_fsync_waitv_fallback_unregister(registry, (unsigned int)slot);
+    return NULL;
+}
+
 static void *fallback_reap_worker(void *unused)
 {
     (void)unused;
@@ -266,7 +277,11 @@ static void test_fallback_owner_recovery(void)
     {
         pthread_t thread;
         injected_stage = crash_stages[n];
-        check(!pthread_create(&thread, NULL, fallback_register_then_exit, NULL),
+        check(!pthread_create(&thread, NULL,
+                              (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_RELEASE_CLAIMED ||
+                               crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED)
+                                  ? fallback_register_release_then_exit
+                                  : fallback_register_then_exit, NULL),
               "create fallback crash-injection thread");
         check(!pthread_join(thread, NULL), "join fallback crash-injection thread");
         injected_stage = 0;
