@@ -68,7 +68,7 @@ not prove immunity to PID/TID reuse; this remains an explicit open issue.
 - Multi-object keyed waits register in per-object hash buckets.
 - Signalers wake slots matching the relevant FSYNC shared-memory index.
 - Waiters rescan the vector and recheck object state after wakeups.
-- Unknown/unkeyed entries and registry exhaustion use the shared sequence futex fallback.
+- Unknown/unkeyed entries and registry exhaustion use the shared sequence futex fallback. Each fallback waiter owns a recoverable PID/TID slot in a separate shared table; dead owners are reclaimed by the wineserver notifier.
 - APC entries are unkeyed. Multi-object APC waits therefore use the sequence fallback;
   notifier paths advance and wake that sequence while fallback waiters exist.
 - Mixed FSYNC/server-object waits release acquired FSYNC references and fall back to the
@@ -158,11 +158,15 @@ source-level steps. Those actions require a separate explicit go-ahead.
   broad wakeups under pressure.
 - APC waits depend on the sequence fallback notifier being paired with every relevant
   notification path.
-- `fallback_waiters` is currently an aggregate shared counter. If a thread is terminated
-  while blocked in the sequence fallback, it cannot decrement the counter. This does not
-  create a false successful wait, but can leave sequence wakeups enabled indefinitely and
-  erode the selective-wake performance benefit. Robust per-waiter accounting or a bounded
-  recovery design is still needed.
+- Sequence-fallback waiters are tracked in a separate 1024-entry PID/TID owner table
+  with a shared bitmap. The wineserver notifier checks live owners and reclaims dead ones;
+  registration and release use the same crash-recoverable owner/reaper protocol as the
+  primary keyed registry. This adds 8,320 bytes to the shared registry.
+- If all fallback-owner slots are occupied, `fallback_overflow` is set permanently for
+  that wineserver lifetime and notifications keep using broad sequence wakeups. This is a
+  deliberate safe degradation: no waiter is missed, but selective-wake performance is
+  reduced until the wineserver restarts.
+- PID/TID reuse remains a limitation for both primary and fallback owner tables.
 - Host-side harnesses cannot reproduce all Android process-shared futex, Bionic, scheduler,
   wineserver shutdown, or device memory-pressure behavior.
 - CI run 83 passed the original source-integration gate; CI run 87 additionally passed the NDK r27d Bionic syntax-only checks. Neither replaces a complete Android ARM64 Wine build or on-device runtime validation.
