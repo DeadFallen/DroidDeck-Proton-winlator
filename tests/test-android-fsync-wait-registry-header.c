@@ -1,4 +1,8 @@
 #define _GNU_SOURCE
+struct shared_test;
+static struct shared_test *race_shared;
+static void test_hook(unsigned int stage);
+#define WINE_FSYNC_WAITV_TEST_HOOK(stage) test_hook(stage)
 #include "../android-fsync-waitv.h"
 
 #include <signal.h>
@@ -14,9 +18,90 @@ struct shared_test
     uint32_t ready[8];
     int results[8];
     int errors[8];
+    uint32_t race_word[2];
+    uint32_t race_sequence;
+    int race_result;
+    uint32_t hook_target;
+    uint32_t hook_seen;
+    uint32_t hook_release;
 };
 
-static void check(int condition, const char *message)
+
+static void test_hook(unsigned int stage)
+{
+    if (!race_shared || stage != __atomic_load_n(&race_shared->hook_target, __ATOMIC_ACQUIRE))
+        return;
+    __atomic_store_n(&race_shared->hook_seen, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&race_shared->hook_release, __ATOMIC_ACQUIRE)) usleep(1000);
+}
+
+static void *keyed_registration_race_waiter(void *arg)
+{
+    struct shared_test *shared = arg;
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->race_word[0], 0, 777 },
+        { &shared->race_word[1], 0, 778 }
+    };
+    shared->race_result = wine_fsync_waitv_wait(&shared->registry, entries, 2,
+                                                 NULL, CLOCK_MONOTONIC);
+    return NULL;
+}
+
+static void test_registration_notification_races(struct shared_test *shared)
+{
+    pthread_t thread;
+    unsigned int attempt;
+    int status;
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    shared->race_word[0] = shared->race_word[1] = 0;
+    shared->race_result = -99;
+    shared->hook_target = WINE_FSYNC_WAITV_TEST_BUCKET_BIT_PUBLISHED;
+    shared->hook_seen = shared->hook_release = 0;
+    race_shared = shared;
+
+    check(!pthread_create(&thread, NULL, keyed_registration_race_waiter, shared),
+          "create keyed registration-race waiter");
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&shared->hook_seen, __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    check(attempt < 3000, "pause after keyed bitmap bit but before summary publication");
+    __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+    check(wine_fsync_waitv_wake(&shared->registry, 777, INT_MAX) == 0,
+          "notifier may miss a not-yet-published summary during registration");
+    __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
+    check(!pthread_join(thread, NULL), "join keyed registration-race waiter");
+    check(shared->race_result == 0,
+          "post-publication object recheck closes keyed notifier registration race");
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    shared->race_word[0] = shared->race_word[1] = 0;
+    shared->race_sequence = 0;
+    shared->hook_target = WINE_FSYNC_WAITV_TEST_FALLBACK_BITMAP_PUBLISHED;
+    shared->hook_seen = shared->hook_release = 0;
+    __atomic_store_n(&shared->race_result, -99, __ATOMIC_RELEASE);
+
+    check(!pthread_create(&thread, NULL, fallback_registration_race_waiter, shared),
+          "create fallback registration-race waiter");
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&shared->hook_seen, __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    check(attempt < 3000, "pause after fallback bitmap bit but before summary publication");
+    __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&shared->race_sequence, 1, __ATOMIC_SEQ_CST);
+    check(!wine_fsync_waitv_fallback_active(&shared->registry),
+          "notifier may miss fallback waiter before summary publication");
+    __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
+    check(!pthread_join(thread, NULL), "join fallback registration-race waiter");
+    check(shared->race_result == 0,
+          "fallback object recheck after registration closes notifier race");
+    race_shared = NULL;
+}
+\nstatic void check(int condition, const char *message)
 {
     if (!condition)
     {
@@ -496,7 +581,18 @@ static void test_sparse_word_summaries(struct shared_test *shared)
           "fallback summary reports empty bitmap after unregister");
 }
 
-int main(void)
+
+static void *fallback_registration_race_waiter(void *arg)
+{
+    struct shared_test *shared = arg;
+    int slot = wine_fsync_waitv_fallback_register(&shared->registry);
+    uint32_t expected = __atomic_load_n(&shared->race_sequence, __ATOMIC_ACQUIRE);
+    (void)expected;
+    shared->race_result = __atomic_load_n(&shared->race_word[0], __ATOMIC_SEQ_CST) ? 0 : -1;
+    if (slot >= 0) wine_fsync_waitv_fallback_unregister(&shared->registry, (unsigned int)slot);
+    return NULL;
+}
+\nint main(void)
 {
     struct shared_test *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
                                       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -507,7 +603,7 @@ int main(void)
     test_slot_reuse(shared);
     test_eintr(shared);
     test_dead_slot_sweep(shared);
-    test_sparse_word_summaries(shared);
+    test_sparse_word_summaries(shared);\n    test_registration_notification_races(shared);
     puts("Android FSYNC shared selective registry header: PASS");
     return 0;
 }
