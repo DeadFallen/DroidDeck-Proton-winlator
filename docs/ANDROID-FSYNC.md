@@ -81,6 +81,14 @@ fallback-table allocation pressure triggers a sweep.
 - Mixed FSYNC/server-object waits release acquired FSYNC references and fall back to the
   wineserver wait path.
 
+The object-key lifetime audit was checked against pinned Wine 11.19 source:
+`get_object_for_wait()` obtains the object through `get_object()`; cached lookups
+increment the shared refcount, while uncached lookups receive a reference from the
+server request. `put_objects()` releases those references only after the wait path
+returns. Thus the FSYNC shared-memory index used as a registry key remains pinned
+for the duration of both wait-any registration and wait-all sequential waits.
+The integration harness checks this reference-acquisition and release chain.
+
 The Android compatibility path probes `FUTEX_WAIT_BITSET`, the ordinary futex operation
 used by this implementation. It does not require the Android `futex_waitv` syscall.
 
