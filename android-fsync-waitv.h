@@ -62,7 +62,7 @@ struct wine_fsync_waitv_registry
     uint32_t version;
     uint32_t generation;
     uint32_t fallback_overflow;
-    /* Sticky summary of fallback_used words; published before each bitmap bit. */
+    /* Sticky summary of fallback_used words; published after each bitmap bit. */
     uint32_t fallback_words_seen;
     uint64_t fallback_used[WINE_FSYNC_WAITV_FALLBACK_WORDS];
     struct wine_fsync_waitv_fallback_slot fallback_slots[WINE_FSYNC_WAITV_FALLBACK_SLOTS];
@@ -231,10 +231,10 @@ retry:
                                          __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
             continue;
         WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED);
-        __atomic_or_fetch(&registry->fallback_words_seen, 1u << (index >> 6),
-                          __ATOMIC_RELEASE);
         __atomic_or_fetch(&registry->fallback_used[index >> 6],
                           1ull << (index & 63), __ATOMIC_RELEASE);
+        __atomic_or_fetch(&registry->fallback_words_seen, 1u << (index >> 6),
+                          __ATOMIC_RELEASE);
         WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED);
         return (int)index;
     }
@@ -458,10 +458,10 @@ static inline int wine_fsync_waitv_wait(struct wine_fsync_waitv_registry *regist
         if (j == i)
         {
             unsigned int word = slot_index >> 6;
-            __atomic_or_fetch(&registry->buckets[bucket].words_seen, 1u << word,
-                              __ATOMIC_RELEASE);
             __atomic_or_fetch(&registry->buckets[bucket].slots[word],
                               1ull << (slot_index & 63), __ATOMIC_SEQ_CST);
+            __atomic_or_fetch(&registry->buckets[bucket].words_seen, 1u << word,
+                              __ATOMIC_RELEASE);
         }
     }
 
