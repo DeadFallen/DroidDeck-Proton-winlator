@@ -368,6 +368,7 @@ static inline int wine_fsync_waitv_wake(struct wine_fsync_waitv_registry *regist
         uint64_t bits;
         words &= words - 1;
         bits = __atomic_load_n(&registry->buckets[bucket_index].slots[word], __ATOMIC_ACQUIRE);
+        WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_WAKE_BITMAP_SNAPSHOT);
         while (bits)
         {
             unsigned int bit = (unsigned int)__builtin_ctzll(bits);
