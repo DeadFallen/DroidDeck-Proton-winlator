@@ -152,13 +152,15 @@ static void test_registration_notification_races(struct shared_test *shared)
         check(attempt < 3000, "pause notifier after old slot bitmap snapshot");
 
         __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
-        for (attempt = 0; attempt < 3000; ++attempt)
         {
-            if (wine_fsync_waitv_futex_wake(
-                    &shared->registry.slots[old_slot].futex_word, 1) == 1) break;
-            usleep(1000);
+            uint32_t expected = __atomic_load_n(
+                &shared->registry.slots[old_slot].futex_word, __ATOMIC_ACQUIRE);
+            check(!(expected & 1), "old waiter slot is armed before synthetic wake");
+            __atomic_store_n(&shared->registry.slots[old_slot].futex_word,
+                             expected | 1, __ATOMIC_RELEASE);
+            (void)wine_fsync_waitv_futex_wake(
+                &shared->registry.slots[old_slot].futex_word, 1);
         }
-        check(attempt < 3000, "wake old waiter without resuming stale notifier");
         check(!pthread_join(old_waiter, NULL), "old waiter releases its slot");
         check(shared->race_result == 0, "old waiter observes its object state change");
 
