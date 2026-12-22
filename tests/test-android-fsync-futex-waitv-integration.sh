@@ -232,6 +232,32 @@ for required in (
     if required not in source:
         raise SystemExit("missing ntdll FSYNC key propagation: " + required)
 print("PASS: all ntdll wait/wake call sites carry the expected FSYNC object keys")
+
+# Object indices used as registry keys must remain allocated for the entire
+# wait. get_object_for_wait obtains a reference, and put_objects releases it
+# only after the wait helper has returned.
+get_wait = function_body("static NTSTATUS get_object_for_wait(")
+get_obj = function_body("static NTSTATUS get_object(")
+put_wait = function_body("static void put_objects(")
+put_one = function_body("static void put_object_from_wait(")
+wait_body = function_body("NTSTATUS fsync_wait_objects(")
+if "get_object( handle, obj )" not in get_wait:
+    raise SystemExit("wait object lookup must acquire the FSYNC object reference")
+if "grab_object( obj );" not in get_obj or "get_fsync_idx server request increments shared mem refcount" not in get_obj:
+    raise SystemExit("cached and uncached FSYNC lookups must retain a shared object reference")
+if "put_object_from_wait( &objs[i] )" not in put_wait:
+    raise SystemExit("wait completion must release each retained FSYNC object reference")
+if "__atomic_sub_fetch( &shm[2], 1, __ATOMIC_SEQ_CST )" not in put_one and "fsync_free_shm_idx" not in put_one:
+    raise SystemExit("wait reference release must decrement or free the shared index")
+if "get_object_for_wait( handles[i], &objs[i], &prev_pids[i] )" not in wait_body:
+    raise SystemExit("FSYNC wait must acquire object references before using shared-index keys")
+wait_call = wait_body.find("futex_wait_multiple( futexes, waitcount, wait_keys,")
+release_call = wait_body.find("put_objects( objs, count );", wait_call)
+if wait_call < 0 or release_call < wait_call:
+    raise SystemExit("wait-any must retain object references until after the keyed wait returns")
+if "do_single_wait( &mutex->tid, current, obj->shm_idx," not in wait_body or "do_single_wait( &event->signaled, 0, obj->shm_idx," not in wait_body:
+    raise SystemExit("wait-all sequential waits must use keys from retained object references")
+print("PASS: FSYNC object references pin shared-index keys through wait completion")
 PY
 }
 
