@@ -103,7 +103,8 @@ static void test_registration_notification_races(struct shared_test *shared)
           "fallback object recheck after registration closes notifier race");
     race_shared = NULL;
 }
-\nstatic void check(int condition, const char *message)
+
+static void check(int condition, const char *message)
 {
     if (!condition)
     {
@@ -595,7 +596,8 @@ static void *fallback_registration_race_waiter(void *arg)
     if (slot >= 0) wine_fsync_waitv_fallback_unregister(&shared->registry, (unsigned int)slot);
     return NULL;
 }
-\nint main(void)
+
+int main(void)
 {
     struct shared_test *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
                                       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -606,7 +608,8 @@ static void *fallback_registration_race_waiter(void *arg)
     test_slot_reuse(shared);
     test_eintr(shared);
     test_dead_slot_sweep(shared);
-    test_sparse_word_summaries(shared);\n    test_registration_notification_races(shared);
+    test_sparse_word_summaries(shared);
+    test_registration_notification_races(shared);
     puts("Android FSYNC shared selective registry header: PASS");
     return 0;
 }
