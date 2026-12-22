@@ -320,9 +320,10 @@ static int android_futex_wait_multiple( const struct futex_waitv *futexes, int c
                                  (const struct timespec *)end, clock_id );
     if (ret == -1 && (errno == ENOTSUP || errno == ENOSPC))
     {
-        __atomic_add_fetch( &waitv_registry->fallback_waiters, 1, __ATOMIC_ACQ_REL );
+        int fallback_slot = wine_fsync_waitv_fallback_register( waitv_registry );
         ret = android_futex_wait_multiple_sequence( futexes, count, end, clock_id );
-        __atomic_sub_fetch( &waitv_registry->fallback_waiters, 1, __ATOMIC_ACQ_REL );
+        if (fallback_slot >= 0)
+            wine_fsync_waitv_fallback_unregister( waitv_registry, fallback_slot );
     }
     return ret;
 }
@@ -330,7 +331,7 @@ static int android_futex_wait_multiple( const struct futex_waitv *futexes, int c
 static void android_fsync_notify_waiters(unsigned int shm_idx, int max_wake)
 {
     wine_fsync_waitv_wake( waitv_registry, shm_idx, max_wake );
-    if (__atomic_load_n( &waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE ))
+    if (wine_fsync_waitv_fallback_active( waitv_registry ))
     {
         uint32_t *sequence = get_shm( 0 );
         __atomic_add_fetch( sequence, 1, __ATOMIC_RELEASE );
