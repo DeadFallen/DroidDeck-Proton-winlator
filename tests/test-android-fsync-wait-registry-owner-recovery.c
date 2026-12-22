@@ -209,6 +209,10 @@ static void test_concurrent_sweepers(void)
 static unsigned int fallback_orphan_slot;
 static int fallback_orphan_tid;
 
+static void *fallback_register_then_exit(void *unused);
+static void wait_for_fallback_owner_exit(unsigned int slot_index);
+static void verify_fallback_clean(const char *label);
+
 static void *fallback_sweep_worker(void *unused)
 {
     (void)unused;
