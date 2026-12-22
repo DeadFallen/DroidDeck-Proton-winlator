@@ -240,6 +240,7 @@ get_wait = function_body("static NTSTATUS get_object_for_wait(")
 get_obj = function_body("static NTSTATUS get_object(")
 put_wait = function_body("static void put_objects(")
 put_one = function_body("static void put_object_from_wait(")
+put_ref = function_body("static void put_object(")
 wait_body = function_body("NTSTATUS fsync_wait_objects(")
 if "get_object( handle, obj )" not in get_wait:
     raise SystemExit("wait object lookup must acquire the FSYNC object reference")
@@ -247,8 +248,10 @@ if "grab_object( obj );" not in get_obj or "get_fsync_idx server request increme
     raise SystemExit("cached and uncached FSYNC lookups must retain a shared object reference")
 if "put_object_from_wait( &objs[i] )" not in put_wait:
     raise SystemExit("wait completion must release each retained FSYNC object reference")
-if "__atomic_sub_fetch( &shm[2], 1, __ATOMIC_SEQ_CST )" not in put_one and "fsync_free_shm_idx" not in put_one:
-    raise SystemExit("wait reference release must decrement or free the shared index")
+if "put_object( obj );" not in put_one:
+    raise SystemExit("wait completion must release its retained object reference")
+if "__atomic_sub_fetch( &shm[2], 1, __ATOMIC_SEQ_CST )" not in put_ref or "fsync_free_shm_idx" not in put_ref:
+    raise SystemExit("shared object release must decrement or free the shared index")
 if "get_object_for_wait( handles[i], &objs[i], &prev_pids[i] )" not in wait_body:
     raise SystemExit("FSYNC wait must acquire object references before using shared-index keys")
 wait_call = wait_body.find("futex_wait_multiple( futexes, waitcount, wait_keys,")
