@@ -49,6 +49,44 @@ static void *keyed_registration_race_waiter(void *arg)
     return NULL;
 }
 
+static int wait_for_keyed_slot(struct shared_test *shared, uint32_t key)
+{
+    unsigned int attempt, i;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        for (i = 0; i < WINE_FSYNC_WAITV_SLOTS; ++i)
+        {
+            struct wine_fsync_waitv_slot *slot = &shared->registry.slots[i];
+            if (__atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE) &&
+                __atomic_load_n(&slot->count, __ATOMIC_ACQUIRE) == 2 &&
+                __atomic_load_n(&slot->keys[0], __ATOMIC_RELAXED) == key)
+                return (int)i;
+        }
+        usleep(1000);
+    }
+    return -1;
+}
+
+static void *keyed_reuse_race_waiter(void *arg)
+{
+    struct shared_test *shared = arg;
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->race_word[0], 0, 888 },
+        { &shared->race_word[1], 0, 889 }
+    };
+    int result = wine_fsync_waitv_wait(&shared->registry, entries, 2,
+                                       NULL, CLOCK_MONOTONIC);
+    __atomic_store_n(&shared->race_result, result, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void *stale_keyed_notifier(void *arg)
+{
+    struct shared_test *shared = arg;
+    (void)wine_fsync_waitv_wake(&shared->registry, 777, INT_MAX);
+    return NULL;
+}
+
 static void *fallback_registration_race_waiter(void *arg);
 
 static void test_registration_notification_races(struct shared_test *shared)
@@ -78,6 +116,63 @@ static void test_registration_notification_races(struct shared_test *shared)
     check(!pthread_join(thread, NULL), "join keyed registration-race waiter");
     check(shared->race_result == 0,
           "post-publication object recheck closes keyed notifier registration race");
+
+    /*
+     * Freeze a notifier after it snapshots the old slot bit. Let the old
+     * waiter finish and reuse that same slot for a different key. The stale
+     * notifier must inspect the new slot contents and must not wake it.
+     */
+    {
+        pthread_t old_waiter, notifier, new_waiter;
+        int old_slot, new_slot;
+
+        wine_fsync_waitv_registry_init(&shared->registry);
+        shared->race_word[0] = shared->race_word[1] = 0;
+        __atomic_store_n(&shared->race_result, -99, __ATOMIC_RELEASE);
+        shared->hook_target = WINE_FSYNC_WAITV_TEST_WAKE_BITMAP_SNAPSHOT;
+        shared->hook_seen = shared->hook_release = 0;
+
+        check(!pthread_create(&old_waiter, NULL, keyed_registration_race_waiter, shared),
+              "create old keyed waiter for notifier/reuse race");
+        old_slot = wait_for_keyed_slot(shared, 777);
+        check(old_slot >= 0, "old keyed waiter publishes its slot");
+        check(!pthread_create(&notifier, NULL, stale_keyed_notifier, shared),
+              "create notifier paused after old bitmap snapshot");
+        for (attempt = 0; attempt < 3000; ++attempt)
+        {
+            if (__atomic_load_n(&shared->hook_seen, __ATOMIC_ACQUIRE)) break;
+            usleep(1000);
+        }
+        check(attempt < 3000, "pause notifier after old slot bitmap snapshot");
+
+        __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+        check(wine_fsync_waitv_futex_wake(
+                  &shared->registry.slots[old_slot].futex_word, 1) == 1,
+              "wake old waiter without resuming stale notifier");
+        check(!pthread_join(old_waiter, NULL), "old waiter releases its slot");
+        check(shared->race_result == 0, "old waiter observes its object state change");
+
+        __atomic_store_n(&shared->race_word[0], 0, __ATOMIC_SEQ_CST);
+        __atomic_store_n(&shared->race_result, -99, __ATOMIC_RELEASE);
+        check(!pthread_create(&new_waiter, NULL, keyed_reuse_race_waiter, shared),
+              "create new waiter reusing old slot");
+        new_slot = wait_for_keyed_slot(shared, 888);
+        check(new_slot == old_slot, "new key reuses the released registry slot");
+
+        __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
+        check(!pthread_join(notifier, NULL), "join stale notifier after slot reuse");
+        usleep(50000);
+        check(__atomic_load_n(&shared->race_result, __ATOMIC_ACQUIRE) == -99,
+              "stale notifier does not wake a reused slot registered for another key");
+
+        __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+        check(wine_fsync_waitv_wake(&shared->registry, 888, INT_MAX) == 1,
+              "current key still wakes the reused slot");
+        check(!pthread_join(new_waiter, NULL), "join new keyed waiter");
+        check(__atomic_load_n(&shared->race_result, __ATOMIC_ACQUIRE) == 0,
+              "new waiter completes only for its own key");
+        shared->hook_target = 0;
+    }
 
     wine_fsync_waitv_registry_init(&shared->registry);
     shared->race_word[0] = shared->race_word[1] = 0;
