@@ -158,6 +158,11 @@ source-level steps. Those actions require a separate explicit go-ahead.
   broad wakeups under pressure.
 - APC waits depend on the sequence fallback notifier being paired with every relevant
   notification path.
+- `fallback_waiters` is currently an aggregate shared counter. If a thread is terminated
+  while blocked in the sequence fallback, it cannot decrement the counter. This does not
+  create a false successful wait, but can leave sequence wakeups enabled indefinitely and
+  erode the selective-wake performance benefit. Robust per-waiter accounting or a bounded
+  recovery design is still needed.
 - Host-side harnesses cannot reproduce all Android process-shared futex, Bionic, scheduler,
   wineserver shutdown, or device memory-pressure behavior.
 - CI run 83 passed the original source-integration gate; CI run 87 additionally passed the NDK r27d Bionic syntax-only checks. Neither replaces a complete Android ARM64 Wine build or on-device runtime validation.
