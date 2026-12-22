@@ -286,6 +286,7 @@ static int android_futex_wait_multiple_sequence( const struct futex_waitv *futex
     {
         uint32_t expected = __atomic_load_n( sequence, __ATOMIC_ACQUIRE );
         int i, operation = FUTEX_WAIT_BITSET;
+        WINE_FSYNC_WAITV_TEST_HOOK( WINE_FSYNC_WAITV_TEST_SEQUENCE_SNAPSHOT );
         long ret;
 
         for (i = 0; i < count; ++i)
@@ -295,6 +296,7 @@ static int android_futex_wait_multiple_sequence( const struct futex_waitv *futex
                 return i;
         }
 
+        WINE_FSYNC_WAITV_TEST_HOOK( WINE_FSYNC_WAITV_TEST_SEQUENCE_BEFORE_WAIT );
         if (end && clock_id == CLOCK_REALTIME) operation |= FUTEX_CLOCK_REALTIME;
         ret = syscall( __NR_futex, sequence, operation, expected, end, NULL, FUTEX_BITSET_MATCH_ANY );
         if (ret == -1 && errno != EAGAIN) return -1; /* Preserve EINTR and timeout. */
