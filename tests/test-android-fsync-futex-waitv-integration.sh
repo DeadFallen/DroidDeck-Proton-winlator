@@ -40,7 +40,7 @@ check_registry() {
   for pair in \
     "$SERVER|wine_fsync_waitv_registry_init" \
     "$SERVER|waitv_shm_name" \
-    "$NTDLL|wine_fsync_waitv_registry_valid" \
+    "$NTDLL|waitv_registry = mmap( NULL, sizeof(*waitv_registry)" \
     "$NTDLL|waitv_shm_name" \
     "$NTDLL|wine_fsync_waitv_wait" \
     "$SERVER|wine_fsync_waitv_wake" \
