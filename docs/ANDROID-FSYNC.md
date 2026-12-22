@@ -1,0 +1,160 @@
+# Android FSYNC selective waiter registry
+
+> **Status: experimental prototype.** This document describes the source patch series on
+> `fsync-registry-owner-recovery`, not a released or Android-runtime-validated feature.
+> A passing host-side test does not prove that the patch is correct on a device or faster
+> than ESYNC.
+
+## Scope and pinned source
+
+The port targets the Android ARM64 Winlator runtime and the Wine source commit:
+
+- Repository: [The412Banner/proton-wine](https://github.com/The412Banner/proton-wine)
+- Branch: `banner-proton/11.19`
+- Commit: `d234818bb65b8dd15b5225025cc4f38839543b07`
+
+The implementation is applied by two ordered transformations:
+
+1. `scripts/port-android-fsync-futex-waitv-emulation.sh`
+2. `scripts/port-android-fsync-wait-registry.sh`
+
+The first restores the pinned upstream Wine FSYNC implementation in the two FSYNC
+translation units, removes the Android DRM-syncobj FD handoff, and provides an Android
+compatibility path based on ordinary shared futex operations. The second replaces the
+global wake-all behavior for keyed multi-object waits with a shared selective waiter
+registry.
+
+This is not a change to FEX. It does not replace the Android system GPU driver.
+
+## Runtime architecture
+
+### Shared memory and ownership
+
+Wineserver creates the ordinary FSYNC shared-memory object and a companion object whose
+name is the ordinary name with the `-waitv` suffix. The companion mapping contains
+`struct wine_fsync_waitv_registry`, defined in
+`android-fsync-waitv.h`.
+
+The server initializes and maps the registry. Each ntdll process derives the same name
+from the ordinary FSYNC shared-memory name, opens it read/write, checks that its size
+matches the expected structure, and maps it with `MAP_SHARED`. The client and server
+therefore operate on the same registry rather than process-local copies.
+
+The registry uses fixed-size slots and hash buckets. Each waiter publishes the FSYNC
+shared-memory indices of the objects in its wait vector as stable keys. Bucket collisions
+are allowed, but a wake is accepted only after checking exact keys. A wake is followed by
+a recheck of the actual futex/object state, so a bucket collision is not itself a
+successful wait result.
+
+### Slot lifecycle and recovery
+
+The slot owner field is authoritative; the `used` bitmap is the published-slot index.
+Allocation claims an owner, initializes the slot, then publishes the bitmap bit. Release
+first claims a `RELEASING` owner state, removes bucket membership and clears slot state,
+then clears the owner last.
+
+A sweeper can reclaim slots whose owner is known to be dead. It also examines slots that
+were claimed but not yet published. A reaper uses an owner-state claim so that cleanup can
+be retried if a previous cleaner dies partway through. Wake paths ignore free and
+`RELEASING` slots.
+
+**Known limitation:** liveness uses PID/TID probing through `tgkill(pid, tid, 0)`.
+Linux TID reuse can make a stale owner temporarily appear alive. The current design does
+not prove immunity to PID/TID reuse; this remains an explicit open issue.
+
+### Wait and wake paths
+
+- Single-object waits retain the direct futex path.
+- Multi-object keyed waits register in per-object hash buckets.
+- Signalers wake slots matching the relevant FSYNC shared-memory index.
+- Waiters rescan the vector and recheck object state after wakeups.
+- Unknown/unkeyed entries and registry exhaustion use the shared sequence futex fallback.
+- APC entries are unkeyed. Multi-object APC waits therefore use the sequence fallback;
+  notifier paths advance and wake that sequence while fallback waiters exist.
+- Mixed FSYNC/server-object waits release acquired FSYNC references and fall back to the
+  wineserver wait path.
+
+The Android compatibility path probes `FUTEX_WAIT_BITSET`, the ordinary futex operation
+used by this implementation. It does not require the Android `futex_waitv` syscall.
+
+### Wait-all rollback
+
+Wait-all may speculatively acquire one or more objects and then discover that a later
+object is unavailable. Rollback restores the earlier resources. Restoring a mutex,
+semaphore, or auto-reset event must also wake threads sleeping on that resource; otherwise
+a waiter can remain asleep until an unrelated wake or timeout.
+
+The patch adds keyed wakes after those restorations. It tracks only mutexes acquired by
+the current wait-all attempt, preserves recursively owned mutexes, and restores an
+abandoned-mutex sentinel rather than converting it to an ordinary free mutex. An already
+pending alertable APC is checked before resource acquisition.
+
+## Apply and run source-level tests
+
+From the repository root, with the exact pinned Wine checkout available at `wine/`:
+
+```sh
+bash scripts/port-android-fsync-futex-waitv-emulation.sh "$PWD/wine"
+bash scripts/port-android-fsync-wait-registry.sh "$PWD/wine"
+
+bash tests/test-android-fsync-wait-registry.sh
+bash tests/test-android-fsync-futex-waitv.sh
+bash tests/test-android-fsync-futex-waitv-integration.sh all "$PWD/wine"
+```
+
+The transformation scripts reject an unexpected Wine commit and use exact source anchors.
+A successful transformation means the patch applied; it does not mean Wine compiled or
+ran successfully.
+
+The CI workflow is
+[`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
+It runs registry/state-recovery tests, the shared-sequence baseline, applies both
+transformations to the pinned Wine source, then runs source-integration checks including
+an extracted helper compile/runtime harness.
+
+## Validation status and evidence
+
+Keep these validation levels separate:
+
+| Level | What it establishes | Current status |
+|---|---|---|
+| Registry unit/stress tests | Slot allocation, wake matching, recovery and reaper behavior in host tests | CI has passed these on recent runs |
+| Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI has passed these on recent runs |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run 81 passed this step |
+| Full integration checks | Expected client/server wiring, notifier paths, compile harness and fallback behavior | CI run 81 failed; run 82 is the current recheck |
+| Android ARM64 compile | NDK/Bionic headers, ABI, warnings and link behavior in the target build | Not yet established by the host-only checks |
+| Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
+| Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
+
+A previous device log from a different FSYNC revision reported
+`droiddeck-fsync: enabled (WINEFSYNC=1, FUTEX_WAIT_BITSET probe passed)` and
+`fsync: up and running.`. Those lines prove capability probing and backend startup only;
+they do not validate this selective registry revision, correctness under load, or
+performance.
+
+## Device test plan (after source and Android build gates pass)
+
+1. Use a disposable Winlator container and record the exact WCP/runtime revision.
+2. Confirm wineserver startup and ntdll mapping of the same `-waitv` shared object.
+3. Exercise single waits, wait-any, wait-all, APC-alertable waits, abandoned mutexes,
+   timeout, interruption, object destruction, and concurrent process/thread exit.
+4. Repeat create/wait/signal/close cycles and long sessions while collecting Winlator logs.
+5. Check memory use and system responsiveness, especially under registry pressure and
+   fallback activation.
+6. Run matched FSYNC and ESYNC A/B tests with identical container, game/workload,
+   settings, thermal state and measurement window. Report median and variance; do not
+   infer speed from a successful launch.
+
+No runtime build, WCP packaging, APK build, installation, or PR merge is implied by these
+source-level steps. Those actions require a separate explicit go-ahead.
+
+## Open risks
+
+- PID/TID reuse can delay stale-slot reclamation.
+- Registry exhaustion intentionally falls back to the shared sequence and can reintroduce
+  broad wakeups under pressure.
+- APC waits depend on the sequence fallback notifier being paired with every relevant
+  notification path.
+- Host-side harnesses cannot reproduce all Android process-shared futex, Bionic, scheduler,
+  wineserver shutdown, or device memory-pressure behavior.
+- The current CI integration gate must pass before treating the source wiring as stable.
