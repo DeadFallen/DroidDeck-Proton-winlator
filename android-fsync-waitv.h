@@ -24,7 +24,7 @@
 #define WINE_FSYNC_WAITV_FALLBACK_SLOTS 1024u
 #define WINE_FSYNC_WAITV_FALLBACK_WORDS (WINE_FSYNC_WAITV_FALLBACK_SLOTS / 64u)
 #define WINE_FSYNC_WAITV_NO_KEY      UINT32_MAX
-#define WINE_FSYNC_WAITV_VERSION     2u
+#define WINE_FSYNC_WAITV_VERSION     3u
 #define WINE_FSYNC_WAITV_MAGIC       UINT64_C(0x5741495456524547)
 
 struct wine_fsync_waitv_entry
@@ -36,6 +36,9 @@ struct wine_fsync_waitv_entry
 
 struct wine_fsync_waitv_bucket
 {
+    /* Sticky summary: only words that have ever held slots need scanning. */
+    uint32_t words_seen;
+    uint32_t reserved;
     uint64_t slots[WINE_FSYNC_WAITV_WORDS];
 };
 
@@ -59,7 +62,8 @@ struct wine_fsync_waitv_registry
     uint32_t version;
     uint32_t generation;
     uint32_t fallback_overflow;
-    uint32_t reserved;
+    /* Sticky summary of fallback_used words; published before each bitmap bit. */
+    uint32_t fallback_words_seen;
     uint64_t fallback_used[WINE_FSYNC_WAITV_FALLBACK_WORDS];
     struct wine_fsync_waitv_fallback_slot fallback_slots[WINE_FSYNC_WAITV_FALLBACK_SLOTS];
     uint64_t used[WINE_FSYNC_WAITV_WORDS];
@@ -227,6 +231,8 @@ retry:
                                          __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
             continue;
         WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED);
+        __atomic_or_fetch(&registry->fallback_words_seen, 1u << (index >> 6),
+                          __ATOMIC_RELEASE);
         __atomic_or_fetch(&registry->fallback_used[index >> 6],
                           1ull << (index & 63), __ATOMIC_RELEASE);
         WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED);
@@ -259,18 +265,24 @@ static inline void wine_fsync_waitv_fallback_unregister(struct wine_fsync_waitv_
 
 static inline int wine_fsync_waitv_fallback_active(struct wine_fsync_waitv_registry *registry)
 {
-    unsigned int word;
+    uint32_t words;
+    if (__atomic_load_n(&registry->fallback_overflow, __ATOMIC_ACQUIRE)) return 1;
 
     /*
-     * This function runs on every object notification. Keep it syscall-free:
-     * a published bit is sufficient to require the broad sequence wake. Dead
-     * owners are reclaimed on fallback-table allocation pressure, not here.
-     * A stale bit can cause extra wakeups, but cannot lose a waiter.
+     * This function runs on every object notification. Keep it syscall-free
+     * and scan only bitmap words that have ever held a fallback owner. The
+     * sticky summary is published before the corresponding bitmap bit, so it
+     * can cause harmless extra scans but cannot hide a live fallback waiter.
+     * Dead owners are reclaimed on fallback-table allocation pressure.
      */
-    if (__atomic_load_n(&registry->fallback_overflow, __ATOMIC_ACQUIRE)) return 1;
-    for (word = 0; word < WINE_FSYNC_WAITV_FALLBACK_WORDS; ++word)
+    words = __atomic_load_n(&registry->fallback_words_seen, __ATOMIC_ACQUIRE);
+    while (words)
+    {
+        unsigned int word = (unsigned int)__builtin_ctz(words);
+        words &= words - 1;
         if (__atomic_load_n(&registry->fallback_used[word], __ATOMIC_ACQUIRE))
             return 1;
+    }
     return 0;
 }
 
@@ -337,15 +349,18 @@ static inline int wine_fsync_waitv_wake(struct wine_fsync_waitv_registry *regist
                                          uint32_t key, int max_wake)
 {
     uint32_t bucket_index = wine_fsync_waitv_bucket_for(key);
+    uint32_t words;
     int woken = 0;
-    unsigned int word;
 
     if (!wine_fsync_waitv_registry_valid(registry) || max_wake <= 0) return 0;
 
-    for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+    words = __atomic_load_n(&registry->buckets[bucket_index].words_seen, __ATOMIC_ACQUIRE);
+    while (words)
     {
-        uint64_t bits = __atomic_load_n(&registry->buckets[bucket_index].slots[word],
-                                        __ATOMIC_ACQUIRE);
+        unsigned int word = (unsigned int)__builtin_ctz(words);
+        uint64_t bits;
+        words &= words - 1;
+        bits = __atomic_load_n(&registry->buckets[bucket_index].slots[word], __ATOMIC_ACQUIRE);
         while (bits)
         {
             unsigned int bit = (unsigned int)__builtin_ctzll(bits);
@@ -441,8 +456,13 @@ static inline int wine_fsync_waitv_wait(struct wine_fsync_waitv_registry *regist
         for (j = 0; j < i; ++j)
             if (wine_fsync_waitv_bucket_for(keys[j]) == bucket) break;
         if (j == i)
-            __atomic_or_fetch(&registry->buckets[bucket].slots[slot_index >> 6],
+        {
+            unsigned int word = slot_index >> 6;
+            __atomic_or_fetch(&registry->buckets[bucket].words_seen, 1u << word,
+                              __ATOMIC_RELEASE);
+            __atomic_or_fetch(&registry->buckets[bucket].slots[word],
                               1ull << (slot_index & 63), __ATOMIC_SEQ_CST);
+        }
     }
 
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
