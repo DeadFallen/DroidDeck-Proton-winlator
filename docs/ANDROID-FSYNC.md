@@ -180,11 +180,11 @@ Keep these validation levels separate:
 
 | Level | What it establishes | Current status |
 |---|---|---|
-| Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run #151 passed |
-| Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI run #151 passed the complete source workflow; dedicated rollback coverage also passed in prior runs |
-| Patch application | Both transformations match and modify the pinned Wine source | CI run #151 passed |
-| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run #151 passed all integration checks |
-| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run #151 passed; syntax-only, no link |
+| Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run #152 passed |
+| Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI run #152 passed the complete source workflow; dedicated rollback coverage also passed in prior runs |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run #152 passed |
+| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run #152 passed all integration checks |
+| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run #152 passed; syntax-only, no link |
 | Full Android ARM64 Wine compile | Complete Wine/ntdll/wineserver compilation, ABI and link behavior in the target build | Not yet established |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
@@ -470,7 +470,7 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - The next source audit remains focused on allocator/reaper scan cost and lifecycle behavior. Do not optimize the linear scans speculatively; retain the syscall-free notifier hot path and correctness-first fallback behavior.
 
 
-- CI run #151 passed the production fast-path change for sticky fallback overflow: `wine_fsync_waitv_fallback_register()` now checks the sticky overflow flag before obtaining PID/TID or scanning/claiming fallback slots. Once overflow is set, new unkeyed waits immediately use the broad sequence fallback; this avoids repeated 1024-slot allocation scans and dead-owner `tgkill` probes in a state where selective fallback registration cannot improve notification coverage. A deterministic test fills the fallback table, sets overflow, then attempts another registration with a hook that would terminate the worker if a reclamation sweep were reached; it verifies immediate fallback, continued broad-notification activation, and no mutation of existing owner entries. CI #151 passed host registry/sequence tests, Android NDK r27d Bionic syntax checks, pinned Wine 11.19 patch application, and complete source-integration validation: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51099013903.
+- CI run #152 passed the production fast-path change for sticky fallback overflow: `wine_fsync_waitv_fallback_register()` now checks the sticky overflow flag before obtaining PID/TID or scanning/claiming fallback slots. Once overflow is set, new unkeyed waits immediately use the broad sequence fallback; this avoids repeated 1024-slot allocation scans and dead-owner `tgkill` probes in a state where selective fallback registration cannot improve notification coverage. A deterministic test fills the fallback table, sets overflow, then attempts another registration with a hook that would terminate the worker if a reclamation sweep were reached; it verifies immediate fallback, continued broad-notification activation, and no mutation of existing owner entries. CI #151 passed host registry/sequence tests, Android NDK r27d Bionic syntax checks, pinned Wine 11.19 patch application, and complete source-integration validation: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51099013903.
 - The change is limited to the fallback registration fast path and a regression test. Shared registry layout/version remain unchanged (`WINE_FSYNC_WAITV_VERSION=3`). It does not eliminate the race where a registration that read overflow=0 just before another thread sets it may still complete; that is safe because broad sequence notifications are active once overflow is published.
 - Primary-table reclamation remains allocation-pressure-only and scans owner fields across all 1024 slots because owner-first publication intentionally permits a claimed owner before the used bitmap is published. Do not replace this with a used-bitmap-only sweep: that would miss a thread dying in the owner-claimed/pre-publication window. Further optimization requires a separate correctness-preserving design and measured pressure evidence.
 
@@ -505,6 +505,21 @@ self-termination path of `NtTerminateProcess()` only for a null handle; normal
 is introduced, it needs a dedicated atomic lifecycle state published before the
 local socket close, and its process-termination path must be arbitrated against
 normal Wine exit paths. Treating `process_exiting` as that state would be unsafe.
+
+A separate model test was added at
+`tests/test-android-fsync-exit-arbitration.c`. It models two competing claims on
+an initially ACTIVE lifecycle: normal local exit and remote wineserver death. Each
+uses an atomic compare-exchange from ACTIVE to its terminal state. The test checks
+both ordered cases and 10,000 concurrent races, requiring exactly one winner. CI
+runs it on the host and performs an Android NDK r27d Bionic syntax-only check.
+
+This is deliberately a state-machine model, not production Wine code. It establishes
+the basic arbitration invariant for a two-way race, but does not yet cover the full
+Wine termination graph, monitor cancellation/join, signal delivery, or process-wide
+exit semantics. In particular, a production implementation must route every relevant
+process-wide exit path through the same arbitration policy; adding a monitor that
+only races `process_exit_wrapper()` would leave `abort_process()` and other exit
+paths able to bypass it.
 
 The current evidence supports continuing the monitor design audit, not landing a
 production monitor yet. Remaining gates are: verify Bionic/Android 16 poll behavior
