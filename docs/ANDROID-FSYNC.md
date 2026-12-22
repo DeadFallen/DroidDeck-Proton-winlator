@@ -37,8 +37,10 @@ name is the ordinary name with the `-waitv` suffix. The companion mapping contai
 
 The server initializes and maps the registry. If a stale companion object exists, the server removes it before creating the new object and treats unexpected unlink errors as fatal. Each ntdll process derives the same name
 from the ordinary FSYNC shared-memory name, opens it read/write, checks that its size
-matches the expected structure, and maps it with `MAP_SHARED`. The client and server
-therefore operate on the same registry rather than process-local copies.
+matches the expected structure, and maps it with `MAP_SHARED`. The client validates the registry magic and version
+immediately after mapping and exits with an explicit error on mismatch, rather than
+allowing every wait-any operation to fail later. The client and server therefore operate
+on the same registry rather than process-local copies.
 
 The registry uses fixed-size slots and hash buckets. Each waiter publishes the FSYNC
 shared-memory indices of the objects in its wait vector as stable keys. Each bucket has a
