@@ -92,7 +92,8 @@ if "atexit( shm_cleanup );" not in server:
 init = body(ntdll, "void fsync_init( DWORD pid )")
 for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
               "fstat( waitv_shm_fd", "st.st_size != sizeof(*waitv_registry)",
-              "waitv_registry = mmap( NULL, sizeof(*waitv_registry)"):
+              "waitv_registry = mmap( NULL, sizeof(*waitv_registry)",
+              "wine_fsync_waitv_registry_valid( waitv_registry )"):
     if token not in init:
         raise SystemExit("ntdll registry attachment missing: " + token)
 print("PASS: server registry cleanup and ntdll shared mapping lifecycle")
