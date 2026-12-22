@@ -65,3 +65,18 @@ if "fallback_used[word]" not in body:
     raise SystemExit("fallback notification hot path must inspect the published bitmap")
 print("Android FSYNC fallback notifier hot-path check: PASS")
 PY
+
+python3 - "$ROOT/android-fsync-waitv.h" <<'PY'
+import pathlib
+import sys
+
+header = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+fallback = header[header.index("static inline int wine_fsync_waitv_fallback_register("):
+                  header.index("static inline void wine_fsync_waitv_fallback_unregister(")]
+if fallback.index("fallback_used[index >> 6]") > fallback.index("fallback_words_seen"):
+    raise SystemExit("fallback summary must be published after its bitmap bit")
+wait = header[header.index("static inline int wine_fsync_waitv_wait("):]
+if wait.index("buckets[bucket].slots[word]") > wait.index("buckets[bucket].words_seen"):
+    raise SystemExit("bucket summary must be published after its slot bit")
+print("Android FSYNC bitmap-summary publication ordering: PASS")
+PY
