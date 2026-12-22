@@ -115,13 +115,13 @@ for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
         raise SystemExit("ntdll registry attachment missing: " + token)
 
 # Every current server notifier callsite wakes all matching keyed waiters.
-server_notify_calls = re.findall(r"android_fsync_notify_waiters\\s*\\(([^;]*)\\);", server)
+server_notify_calls = re.findall(r"android_fsync_notify_waiters\s*\(([^;]*)\);", server)
 if not server_notify_calls or any("INT_MAX" not in args for args in server_notify_calls):
     raise SystemExit("server notifier callsites must retain INT_MAX wake capacity")
 
 # All object futex wake callsites in ntdll must carry the stable shared index.
 object_wakes = re.findall(
-    r"futex_wake\\s*\\(\\s*&(semaphore->count|event->signaled|mutex->tid)\\s*,[^;]*\\);",
+    r"futex_wake\s*\(\s*&(semaphore->count|event->signaled|mutex->tid)\s*,[^;]*\);",
     ntdll)
 if not object_wakes or ntdll.count("futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );") != 1:
     raise SystemExit("semaphore wake is not keyed or missing")
