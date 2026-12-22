@@ -140,6 +140,42 @@ server.write_text(text, encoding="utf-8")
 # Ntdll maps the same registry and carries each object's shared-memory index
 # beside the futex vector. No process-local pointer hashing is needed.
 text = ntdll.read_text(encoding="utf-8")
+# Preserve each object's shared-memory index alongside its mapped pointer.
+# The cache already stores this index; the fsync object must carry it through
+# wait-vector construction and keyed wake call sites.
+text = replace_once(
+    text,
+    """struct fsync
+{
+    enum fsync_type type;
+    void *shm;              /* pointer to shm section */
+};""",
+    """struct fsync
+{
+    enum fsync_type type;
+    void *shm;              /* pointer to shm section */
+    unsigned int shm_idx;   /* stable key in the shared FSYNC mapping */
+};""",
+    "ntdll fsync object shared-memory key",
+)
+text = replace_once(
+    text,
+    """    obj->type = cache.type;
+    obj->shm = get_shm( cache.shm_idx );""",
+    """    obj->type = cache.type;
+    obj->shm_idx = cache.shm_idx;
+    obj->shm = get_shm( cache.shm_idx );""",
+    "ntdll cached object shared-memory key",
+)
+text = replace_once(
+    text,
+    """    obj->type = type;
+    obj->shm = get_shm( shm_idx );""",
+    """    obj->type = type;
+    obj->shm_idx = shm_idx;
+    obj->shm = get_shm( shm_idx );""",
+    "ntdll server object shared-memory key",
+)
 # The emulation layer starts with a global notifier wrapper. Once object keys
 # are available, every wake must notify only the matching registry bucket.
 text = replace_function(
