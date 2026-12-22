@@ -152,9 +152,9 @@ Keep these validation levels separate:
 |---|---|---|
 | Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run 128 passed |
 | Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI has passed these on recent runs |
-| Patch application | Both transformations match and modify the pinned Wine source | CI run 128 passed |
-| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run 128 passed all integration checks |
-| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run 128 passed; syntax-only, no link |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run 129 passed |
+| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run 129 passed all integration checks |
+| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run 129 passed; syntax-only, no link |
 | Full Android ARM64 Wine compile | Complete Wine/ntdll/wineserver compilation, ABI and link behavior in the target build | Not yet established |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
@@ -216,4 +216,5 @@ bitmap reads.
 - CI run 120 passed deterministic races where keyed and fallback notification arrives after the bitmap bit but before the sticky summary is published; the waiter-side object recheck closes both windows. The run also passed host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 123 additionally passed the real sequence-fallback helper race scenarios described above: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51052749092.
 - CI run 128 passed concurrent primary/fallback reaper tests (100 fallback-sweeper rounds), registry and sequence tests, NDK r27d Bionic syntax checks, pinned Wine transformations, and integration checks including shared-memory initialization/cleanup ordering: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51057356208.
+- CI run 129 passed the strengthened shared-memory lifecycle integration assertions: server mapping initialization precedes `atexit` registration, and cleanup order is unmap, close, unlink. Registry/sequence tests, NDK r27d syntax, and pinned Wine transformations also passed: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51060961601.
 - These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
