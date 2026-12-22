@@ -113,7 +113,7 @@ The transformation scripts reject an unexpected Wine commit and use exact source
 A successful transformation means the patch applied; it does not mean Wine compiled or
 ran successfully.
 
-Latest complete source-level validation: [CI run 120](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51049811584) passed registry tests (including deterministic keyed and fallback registration-versus-notifier race tests), shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. This remains source/host validation only.
+Latest complete source-level validation: [CI run 123](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51052749092) passed registry tests, shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. The integration harness now executes the actual extracted Wine sequence-fallback helper and deterministically covers notification after fallback registration but before sequence snapshot, after snapshot but before object-state recheck, and after the recheck but before `FUTEX_WAIT_BITSET`. The last case verifies that the stale expected sequence prevents sleeping after the notifier has already run. Test hooks compile to no-ops in production. This remains source/host validation only.
 
 The CI workflow is
 [`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
@@ -187,4 +187,5 @@ bitmap reads.
 - CI run 110 passed fallback-owner crash-window recovery, fallback-table allocation-pressure reclamation, sticky bitmap summaries, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 111 passed primary waiter-table allocation-pressure recovery, fallback-owner crash-window and allocation-pressure recovery, sticky bitmap summaries, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 120 passed deterministic races where keyed and fallback notification arrives after the bitmap bit but before the sticky summary is published; the waiter-side object recheck closes both windows. The run also passed host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
+- CI run 123 additionally passed the real sequence-fallback helper race scenarios described above: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51052749092.
 - These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
