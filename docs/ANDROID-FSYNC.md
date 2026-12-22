@@ -261,3 +261,126 @@ release configuration, documentation, and pull requests. Reading or modifying a
 neighboring repository is not an automatic part of investigating this repository.
 Any exception must be justified by the documented technical dependency and the user's
 separate approval.
+
+
+## Session handoff and continuation checkpoint (2026-12-22)
+
+This section is the operational handoff for continuing the work after a chat/session
+boundary. It supersedes older "latest CI" references above where they conflict.
+
+### Active repository state
+
+- Work only in `DeadFallen/DroidDeck-Proton-winlator`.
+- Active implementation branch: `fsync-registry-owner-recovery`.
+- PR #2: [Make Android FSYNC waiter slot recovery crash-consistent](https://github.com/DeadFallen/DroidDeck-Proton-winlator/pull/2),
+  Draft, open, unmerged. Latest previously confirmed head:
+  `6bdc366b7accc1f3e040d6720f5ea4c10b4c55b6`.
+- PR #1: [Add concurrent FSYNC waiter registry stress tests](https://github.com/DeadFallen/DroidDeck-Proton-winlator/pull/1),
+  open and unmerged. Do not merge either PR without explicit user approval.
+- Do not trigger a Proton runtime build, WCP packaging, APK build, or install an
+  intermediate artifact without separate explicit approval. The user has no interest
+  in consuming intermediate builds as a substitute for source validation.
+- Do not modify FEX. No proven defect at the Wine FSYNC ↔ ARM64EC/FEX boundary has
+  been established.
+- Do not inspect or modify neighboring repositories. If evidence proves a cross-repo
+  change necessary, first document the technical dependency, evidence, scope, expected
+  effect, risks and acceptance criteria in that target repository, then stop for
+  separate user approval.
+
+### Current implementation facts to preserve
+
+- The selective registry is experimental and not yet validated as a complete Android
+  runtime feature.
+- Primary registry: 1024 slots and 1024 hash buckets; exact object keys are checked
+  before wake acceptance. Bucket collisions cannot alone produce a successful wake.
+- Fallback registry: separate 1024 PID/TID owner slots, bitmap and sticky sparse-word
+  summary. Fallback overflow is sticky for the wineserver lifetime and safely degrades
+  to broad sequence wakeups.
+- Both registries use owner-first publication and a recoverable RELEASING/reaper
+  protocol. Do not casually alter shared structure layout; current
+  `WINE_FSYNC_WAITV_VERSION` is 3. Bump ABI version if and only if the shared layout
+  actually changes, and update all mapping/validation tests.
+- Notifier hot paths deliberately avoid per-waiter `tgkill()` liveness syscalls.
+  Preserve this property unless measurements and correctness analysis justify a
+  change; performance and stability are co-equal requirements.
+- Sticky bitmap-word summaries are monotonic. A stale summary bit may cause harmless
+  extra reads; it must never be treated as proof that a live waiter exists.
+- Wait-any registration publishes keys/count and bucket membership before object-state
+  recheck. Waiter rechecks after wake and before sleeping again.
+- Sequence fallback has deterministic tests for all three lost-wake windows around
+  sequence sampling, state recheck and futex sleep.
+- Wait-all rollback wakes restored mutex/semaphore/auto-reset-event resources, tracks
+  only mutexes acquired by the current attempt, preserves recursive ownership and the
+  abandoned-mutex sentinel, and checks a pending APC before consuming resources.
+- Object keys are FSYNC shared-memory indices. Their lifetime was audited against
+  pinned Wine 11.19 references: acquisition happens before waiting and release occurs
+  after the wait returns.
+- Notifier snapshot versus slot reuse is tested with old/new keys 777 and 1801 that
+  intentionally hash to the same bucket. A stale snapshot must reject the new waiter
+  by exact-key comparison.
+
+### Latest confirmed validation
+
+- CI #142 passed: [run 51088660726](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51088660726).
+  It includes the same-bucket stale-notifier/slot-reuse regression, selective registry
+  tests, shared-sequence baseline tests, Android NDK r27d Bionic syntax checks,
+  pinned Wine 11.19 transformations, and complete source-integration validation.
+- CI #141 also passed the initial notifier-snapshot/slot-reuse test:
+  [run 51068444522](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51068444522).
+- CI #142 is the latest confirmed complete source-level validation in this handoff.
+  It does not establish full Wine compilation/linking, Android device runtime correctness,
+  wineserver crash recovery for already-blocked clients, or performance versus ESYNC.
+- Earlier successful runs remain useful historical evidence, especially #120 (bitmap
+  publication races), #123 (actual extracted sequence-fallback helper lost-wake races),
+  #126 (object-key reference lifetime), #128 (concurrent reapers), and #129
+  (shared-memory normal-exit lifecycle ordering).
+- Do not describe NDK syntax-only checks as a full Android build.
+
+### Open technical questions: ordered continuation plan
+
+1. **Thread exit and stale registrations.** Trace every path by which a waiter thread
+   can terminate while registered: normal return, timeout, EINTR/error, cancellation,
+   process teardown, signal/exception, and abrupt thread death. Determine which paths
+   execute slot release and which rely on liveness sweeps. Check whether notifier-visible
+   state can be stranded, and whether reclamation is bounded without adding syscalls to
+   the notifier hot path. Add deterministic tests for any concrete uncovered window.
+2. **Wineserver abnormal restart.** Continue from the known limitation: a new wineserver
+   can unlink a stale name and create a new shared-memory inode, but existing ntdll
+   mappings still refer to the old inode. Establish what happens to already-connected
+   clients and threads blocked in process-shared futexes after wineserver SIGKILL/crash.
+   Separate source-proven behavior from host simulation and Android runtime evidence.
+3. **PID/TID reuse.** Reassess stale-owner identity without introducing expensive
+   per-notifier probes. Do not claim a robust solution unless it distinguishes a reused
+   TID from the original owner. Consider syscall cost and false-live duration explicitly.
+4. **Fallback long-session degradation.** Quantify when dead fallback entries are swept,
+   how stale entries affect broad sequence wakeups, and what happens after sticky
+   overflow. Preserve safe wake semantics. Do not add a periodic/background sweeper
+   without proving lifecycle ownership and cost.
+5. **Memory ordering and shared ABI.** Recheck publication/consumption pairs for owner,
+   count, keys, bitmap, sticky summaries, futex generation and release/reaper transitions.
+   Any proposed ordering relaxation requires a deterministic race test and a written
+   argument. Avoid layout changes unless needed.
+6. **Performance cost model.** Review allocations, notifier bitmap scans, CAS contention,
+   futex wake count, fallback scans and recovery sweeps. Do not claim faster than ESYNC
+   without matched device A/B measurements. Performance changes must not weaken stability.
+7. **Only after source-level gates:** request approval for a full Android runtime build
+   and controlled device test. Capture runtime logs and test both short and long sessions;
+   then run matched FSYNC/ESYNC comparisons. No such build is authorized by this handoff.
+
+### Working rules for the next session
+
+- Start by reading this handoff and checking the current branch head, PR #2 head, and
+  latest workflow results in this repository only.
+- Inspect the actual current source before editing; do not assume the previous chat's
+  last viewed contents are still current.
+- Make one logically bounded change at a time. Add a regression test before or alongside
+  a fix, run the focused test, then the complete existing FSYNC validation workflow.
+- Record exact CI run IDs/URLs and clearly label failures as production failures,
+  test-harness failures, infrastructure failures, or superseded runs.
+- Update this document and PR #2 description when a meaningful technical milestone
+  changes. Keep the validation table and "latest confirmed" pointers synchronized.
+- Runtime logs are required for runtime diagnosis. A successful capability probe or
+  backend startup line is not proof of wait correctness.
+- Never turn an isolated game's launch failure into a broad FSYNC diagnosis without
+  evidence. Previous logs showed FSYNC startup, but one title failed both with and
+  without FSYNC; that does not establish an FSYNC regression.
