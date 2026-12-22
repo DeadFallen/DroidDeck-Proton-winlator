@@ -144,7 +144,9 @@ object_wakes = re.findall(
 if not object_wakes or ntdll.count("futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );") != 1:
     raise SystemExit("semaphore wake is not keyed or missing")
 for expr in object_wakes:
-    if "obj.shm_idx" not in expr:
+    # Direct object signal paths use obj.shm_idx; wait-all rollback is inside
+    # the indexed loop and correctly uses obj->shm_idx.
+    if not re.search(r"obj(?:\\.|->)shm_idx", expr):
         raise SystemExit("ntdll object wake is missing its stable shared-memory key")
 print("PASS: server registry cleanup, ntdll mapping, and keyed wake capacity")
 PY
