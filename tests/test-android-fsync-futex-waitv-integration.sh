@@ -89,6 +89,22 @@ for token in ("munmap( waitv_registry", "close( waitv_shm_fd )",
 if "atexit( shm_cleanup );" not in server:
     raise SystemExit("server registry cleanup is not registered at exit")
 
+# The server must publish a fully initialized companion mapping before it
+# registers normal-exit cleanup. This does not claim crash/SIGKILL recovery.
+server_init = body(server, "void fsync_init(void)")
+for token in ("shm_open( waitv_shm_name", "ftruncate( waitv_shm_fd",
+              "waitv_registry = mmap", "wine_fsync_waitv_registry_init( waitv_registry )"):
+    if token not in server_init:
+        raise SystemExit("server wait registry initialization missing: " + token)
+if server_init.index("wine_fsync_waitv_registry_init( waitv_registry )") > server_init.index("atexit( shm_cleanup );"):
+    raise SystemExit("server registers cleanup before registry initialization")
+
+cleanup_order = [cleanup.index(token) for token in
+                 ("munmap( waitv_registry", "close( waitv_shm_fd )",
+                  "shm_unlink( waitv_shm_name )")]
+if cleanup_order != sorted(cleanup_order):
+    raise SystemExit("server registry cleanup order is unsafe")
+
 init = body(ntdll, "void fsync_init( DWORD pid )")
 for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
               "fstat( waitv_shm_fd", "st.st_size != sizeof(*waitv_registry)",
