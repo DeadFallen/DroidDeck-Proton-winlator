@@ -694,14 +694,19 @@ int main(void)
     __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
     if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) return 29;
     wait_for_sequence_hook();
-    if (!__atomic_load_n(&waitv_registry->fallback_overflow, __ATOMIC_ACQUIRE) ||
-        !wine_fsync_waitv_fallback_active(waitv_registry)) return 30;
+    if (!__atomic_load_n(&waitv_registry->fallback_overflow, __ATOMIC_ACQUIRE)) return 30;
+    /* Remove every synthetic owner: overflow alone must keep broad wakeups enabled. */
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++attempt)
+        __atomic_store_n(&waitv_registry->fallback_slots[attempt].owner, 0, __ATOMIC_RELEASE);
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_FALLBACK_WORDS; ++attempt)
+        __atomic_store_n(&waitv_registry->fallback_used[attempt], 0, __ATOMIC_RELEASE);
+    if (!wine_fsync_waitv_fallback_active(waitv_registry)) return 31;
     __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
     android_fsync_notify_waiters(31, INT_MAX);
     __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
-    if (pthread_join(thread, NULL) || sequence_wait_result != 0) return 31;
-    if (!wine_fsync_waitv_fallback_active(waitv_registry)) return 32;
-    puts("PASS: saturated fallback registry preserves broad sequence wakeups");
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) return 32;
+    if (!wine_fsync_waitv_fallback_active(waitv_registry)) return 33;
+    puts("PASS: saturated fallback overflow remains sticky after all tracked slots clear");
     __atomic_store_n(&sequence_hook_target, 0, __ATOMIC_RELEASE);
 
     /* A directed signal must interrupt the real fallback futex wait and unregister. */
