@@ -103,8 +103,8 @@ insert = """    shm_fd = shm_open( shm_name, O_RDWR | O_CREAT | O_EXCL, 0644 );
 
 #ifdef __ANDROID__
     snprintf( waitv_shm_name, sizeof(waitv_shm_name), "%s-waitv", shm_name );
-    if (!shm_unlink( waitv_shm_name ))
-        fprintf( stderr, "fsync: warning: a previous wait registry %s was not removed\\n", waitv_shm_name );
+    if (shm_unlink( waitv_shm_name ) == -1 && errno != ENOENT)
+        fatal_error( "fsync: cannot remove stale wait registry %s: %s\\n", waitv_shm_name, strerror(errno) );
     waitv_shm_fd = shm_open( waitv_shm_name, O_RDWR | O_CREAT | O_EXCL, 0600 );
     if (waitv_shm_fd == -1)
         fatal_error( "fsync: cannot create wait registry: %s\\n", strerror(errno) );
