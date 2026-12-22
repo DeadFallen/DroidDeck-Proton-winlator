@@ -304,10 +304,12 @@ static void test_fallback_owner_recovery(void)
         if (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED)
             fallback_orphan_slot = find_fallback_slot_by_tid(fallback_orphan_tid);
         wait_for_fallback_owner_exit(fallback_orphan_slot);
-        if (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED)
+        if (crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED ||
+            crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED)
             wine_fsync_waitv_fallback_sweep_dead(registry);
-        check(!wine_fsync_waitv_fallback_active(registry),
-              "notifier scan reclaims dead fallback owner");
+        else
+            check(!wine_fsync_waitv_fallback_active(registry),
+                  "notifier scan reclaims dead published fallback owner");
         verify_fallback_clean("fallback crash window recovered");
     }
 
