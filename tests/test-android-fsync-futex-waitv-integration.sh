@@ -238,13 +238,14 @@ print("PASS: all ntdll wait/wake call sites carry the expected FSYNC object keys
 # only after the wait helper has returned.
 get_wait = function_body("static NTSTATUS get_object_for_wait(")
 get_obj = function_body("static NTSTATUS get_object(")
+get_cached = function_body("static BOOL get_cached_object(")
 put_wait = function_body("static void put_objects(")
 put_one = function_body("static void put_object_from_wait(")
 put_ref = function_body("static void put_object(")
 wait_body = function_body("NTSTATUS fsync_wait_objects(")
 if "get_object( handle, obj )" not in get_wait:
     raise SystemExit("wait object lookup must acquire the FSYNC object reference")
-if "grab_object( obj );" not in get_obj or "get_fsync_idx server request increments shared mem refcount" not in get_obj:
+if "grab_object( obj );" not in get_cached or "get_fsync_idx server request increments shared mem refcount" not in get_obj:
     raise SystemExit("cached and uncached FSYNC lookups must retain a shared object reference")
 if "put_object_from_wait( &objs[i] )" not in put_wait:
     raise SystemExit("wait completion must release each retained FSYNC object reference")
