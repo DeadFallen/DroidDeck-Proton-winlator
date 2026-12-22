@@ -182,4 +182,5 @@ bitmap reads.
 - CI run 99 passed the follow-up notifier-side recovery, including both wineserver and ntdll fallback notification wiring, the pinned Wine 11.19 transformations, host tests, and NDK r27d syntax checks.
 - CI run 104 passed the syscall-free fallback notifier hot path, deferred dead-owner recovery tests, host registry and wait-all tests, Android NDK r27d Bionic syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 109 passed the syscall-free fallback notifier, sticky sparse bitmap-word summaries with sequentially consistent publication ordering, sparse-word regression tests, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
+- CI run 110 passed fallback-owner crash-window recovery, fallback-table allocation-pressure reclamation, sticky bitmap summaries, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
