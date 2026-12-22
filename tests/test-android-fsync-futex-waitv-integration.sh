@@ -56,6 +56,46 @@ check_registry() {
     pattern="${pair#*|}"
     grep -Fq "$pattern" "$file" || { echo "missing registry integration marker '$pattern' in $file" >&2; exit 1; }
   done
+  python3 - "$SERVER" "$NTDLL" <<'PY'
+import pathlib
+import sys
+
+server = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+ntdll = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+
+def body(source, signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing function: " + signature)
+    brace = source.find("{", start)
+    if brace < 0:
+        raise SystemExit("missing body: " + signature)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+cleanup = body(server, "static void shm_cleanup(void)")
+for token in ("munmap( waitv_registry", "close( waitv_shm_fd )",
+              "shm_unlink( waitv_shm_name )"):
+    if token not in cleanup:
+        raise SystemExit("server registry cleanup missing: " + token)
+if "atexit( shm_cleanup );" not in server:
+    raise SystemExit("server registry cleanup is not registered at exit")
+
+init = body(ntdll, "void fsync_init( DWORD pid )")
+for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
+              "fstat( waitv_shm_fd", "st.st_size != sizeof(*waitv_registry)",
+              "waitv_registry = mmap( NULL, sizeof(*waitv_registry)"):
+    if token not in init:
+        raise SystemExit("ntdll registry attachment missing: " + token)
+print("PASS: server registry cleanup and ntdll shared mapping lifecycle")
+PY
   echo "PASS: selective waiter registry lifecycle and object-key wiring"
 }
 
