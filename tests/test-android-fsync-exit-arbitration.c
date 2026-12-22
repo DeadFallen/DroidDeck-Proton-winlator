@@ -59,6 +59,7 @@ static int run_race(void)
     if (pthread_create(&exit_thread, NULL, local_exit, &race)) return 1;
     if (pthread_create(&death_thread, NULL, server_death, &race))
     {
+        atomic_store_explicit(&race.start, 1, memory_order_release);
         pthread_join(exit_thread, NULL);
         return 1;
     }
