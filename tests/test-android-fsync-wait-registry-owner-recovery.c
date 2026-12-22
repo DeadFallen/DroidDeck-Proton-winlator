@@ -21,7 +21,8 @@ static int sweeper_count;
 static void wine_fsync_waitv_test_hook(unsigned int stage)
 {
     if (stage != injected_stage) return;
-    if (stage == WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED &&
+    if ((stage == WINE_FSYNC_WAITV_TEST_REAPER_CLAIMED ||
+         stage == WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED) &&
         __atomic_load_n(&hold_reaper, __ATOMIC_ACQUIRE))
     {
         while (!__atomic_load_n(&other_sweeper_done, __ATOMIC_ACQUIRE)) sched_yield();
@@ -207,6 +208,52 @@ static void test_concurrent_sweepers(void)
 
 static unsigned int fallback_orphan_slot;
 static int fallback_orphan_tid;
+
+static void *fallback_sweep_worker(void *unused)
+{
+    (void)unused;
+    int index = __atomic_fetch_add(&sweeper_count, 1, __ATOMIC_ACQ_REL);
+    if (index < 2) __atomic_store_n(&sweeper_tids[index], (int)syscall(SYS_gettid), __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&sweep_start, __ATOMIC_ACQUIRE)) sched_yield();
+    wine_fsync_waitv_fallback_sweep_dead(registry);
+    __atomic_store_n(&other_sweeper_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void test_concurrent_fallback_sweepers(void)
+{
+    unsigned int round;
+    for (round = 0; round < 100; ++round)
+    {
+        pthread_t owner, first, second;
+        wine_fsync_waitv_registry_init(registry);
+        __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&hold_reaper, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&other_sweeper_done, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&sweeper_count, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&sweeper_tids[0], 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&sweeper_tids[1], 0, __ATOMIC_RELEASE);
+        injected_stage = WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED;
+        /* Keep both sweeper TIDs alive before creating the orphan owner. */
+        check(!pthread_create(&first, NULL, fallback_sweep_worker, NULL),
+              "create first fallback sweeper");
+        check(!pthread_create(&second, NULL, fallback_sweep_worker, NULL),
+              "create second fallback sweeper");
+        check(!pthread_create(&owner, NULL, fallback_register_then_exit, NULL),
+              "create concurrent fallback-sweep orphan");
+        check(!pthread_join(owner, NULL), "join concurrent fallback-sweep orphan");
+        wait_for_fallback_owner_exit(fallback_orphan_slot);
+        __atomic_store_n(&sweep_start, 1, __ATOMIC_RELEASE);
+        check(!pthread_join(first, NULL), "join first fallback sweeper");
+        check(!pthread_join(second, NULL), "join second fallback sweeper");
+        __atomic_store_n(&sweep_start, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&hold_reaper, 0, __ATOMIC_RELEASE);
+        injected_stage = 0;
+        verify_fallback_clean("concurrent fallback sweepers leave registry clean");
+        check(!wine_fsync_waitv_fallback_active(registry),
+              "concurrent fallback sweepers clear fallback-active state");
+    }
+}
 
 static void verify_fallback_clean(const char *label)
 {
@@ -438,6 +485,7 @@ int main(void)
               "dead cleaner after used clear is reclaimed");
     test_reaper_death_takeover();
     test_concurrent_sweepers();
+    test_concurrent_fallback_sweepers();
     test_primary_allocation_pressure();
     test_fallback_owner_recovery();
     puts("Android FSYNC owner recovery, fallback recovery, and concurrent reaper tests: PASS");
