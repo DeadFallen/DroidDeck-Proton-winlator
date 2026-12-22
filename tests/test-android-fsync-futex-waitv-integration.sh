@@ -49,7 +49,8 @@ check_registry() {
     "$NTDLL|wait_keys[MAXIMUM_WAIT_OBJECTS + 1]" \
     "$NTDLL|obj->shm_idx" \
     "$NTDLL|futex_wait_multiple( futexes, waitcount, wait_keys," \
-    "$NTDLL|fallback_waiters" \
+    "$NTDLL|wine_fsync_waitv_fallback_register" \
+    "$NTDLL|wine_fsync_waitv_fallback_unregister" \
     "$NTDLL_SYNC|fd = reply->fsync_shm_idx" \
     "$WINE/../android-patch-application.txt|Android FSYNC: upstream shared-futex emulation"; do
     file="${pair%%|*}"
@@ -96,7 +97,13 @@ for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
         raise SystemExit("ntdll registry attachment missing: " + token)
 print("PASS: server registry cleanup and ntdll shared mapping lifecycle")
 PY
-  echo "PASS: selective waiter registry lifecycle and object-key wiring"
+  grep -Fq 'wine_fsync_waitv_fallback_active( waitv_registry )' "$NTDLL" || {
+    echo "missing dead-owner-aware fallback notification check" >&2; exit 1;
+  }
+  grep -Fq 'fallback_overflow' "$WINE/android/fsync_waitv.h" || {
+    echo "missing bounded fallback overflow mode" >&2; exit 1;
+  }
+  echo "PASS: selective waiter registry lifecycle, object keys, and recoverable fallback tracking"
 }
 
 check_hooks_server() {
