@@ -124,7 +124,8 @@ Keep these validation levels separate:
 | Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI has passed these on recent runs |
 | Patch application | Both transformations match and modify the pinned Wine source | CI run 83 passed |
 | Full integration checks | Expected client/server wiring, notifier paths, compile harness and fallback behavior | CI run 83 passed all integration checks |
-| Android ARM64 compile | NDK/Bionic headers, ABI, warnings and link behavior in the target build | Not yet established by the host-only checks |
+| Android Bionic syntax check | Three FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run 87 passed; syntax-only, no link |
+| Full Android ARM64 Wine compile | Complete Wine/ntdll/wineserver compilation, ABI and link behavior in the target build | Not yet established |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
 
@@ -159,4 +160,4 @@ source-level steps. Those actions require a separate explicit go-ahead.
   notification path.
 - Host-side harnesses cannot reproduce all Android process-shared futex, Bionic, scheduler,
   wineserver shutdown, or device memory-pressure behavior.
-- CI run 83 passed the current source-integration gate. This does not replace Android ARM64 compilation or on-device runtime validation.
+- CI run 83 passed the original source-integration gate; CI run 87 additionally passed the NDK r27d Bionic syntax-only checks. Neither replaces a complete Android ARM64 Wine build or on-device runtime validation.
