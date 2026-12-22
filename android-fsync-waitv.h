@@ -133,6 +133,8 @@ static inline int wine_fsync_waitv_changed(const struct wine_fsync_waitv_entry *
 #define WINE_FSYNC_WAITV_TEST_FALLBACK_RELEASE_CLAIMED 7u
 #define WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED 8u
 #define WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED 9u
+#define WINE_FSYNC_WAITV_TEST_BUCKET_BIT_PUBLISHED 10u
+#define WINE_FSYNC_WAITV_TEST_FALLBACK_BITMAP_PUBLISHED 11u
 #ifndef WINE_FSYNC_WAITV_TEST_HOOK
 #define WINE_FSYNC_WAITV_TEST_HOOK(stage) ((void)0)
 #endif
@@ -233,6 +235,7 @@ retry:
         WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_CLAIMED);
         __atomic_or_fetch(&registry->fallback_used[index >> 6],
                           1ull << (index & 63), __ATOMIC_RELEASE);
+        WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_BITMAP_PUBLISHED);
         __atomic_or_fetch(&registry->fallback_words_seen, 1u << (index >> 6),
                           __ATOMIC_SEQ_CST);
         WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED);
@@ -461,6 +464,7 @@ static inline int wine_fsync_waitv_wait(struct wine_fsync_waitv_registry *regist
             unsigned int word = slot_index >> 6;
             __atomic_or_fetch(&registry->buckets[bucket].slots[word],
                               1ull << (slot_index & 63), __ATOMIC_SEQ_CST);
+            WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_BUCKET_BIT_PUBLISHED);
             __atomic_or_fetch(&registry->buckets[bucket].words_seen, 1u << word,
                               __ATOMIC_SEQ_CST);
         }
