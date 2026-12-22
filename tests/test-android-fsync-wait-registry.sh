@@ -51,12 +51,11 @@ PY
 
 python3 - "$ROOT/android-fsync-waitv.h" <<'PY'
 import pathlib
-import re
 import sys
 
 header = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 start = header.find("static inline int wine_fsync_waitv_fallback_active(")
-end = header.find("\\n}", start)
+end = header.find("\n}", start)
 if start < 0 or end < 0:
     raise SystemExit("fallback active helper not found")
 body = header[start:end + 2]
