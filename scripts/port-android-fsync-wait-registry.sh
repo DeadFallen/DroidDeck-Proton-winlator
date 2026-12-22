@@ -261,6 +261,11 @@ map_code = """#ifdef __ANDROID__
         waitv_registry = NULL;
         exit(1);
     }
+    if (!wine_fsync_waitv_registry_valid( waitv_registry ))
+    {
+        ERR( "Invalid FSYNC wait registry %s (magic/version mismatch).\\n", waitv_shm_name );
+        exit(1);
+    }
 #endif
 
 """
