@@ -321,7 +321,18 @@ harness = r"""
 #ifndef FUTEX_32
 #define FUTEX_32 2
 #endif
+static volatile uint32_t sequence_hook_target;
+static volatile uint32_t sequence_hook_seen;
+static volatile uint32_t sequence_hook_release;
+static void test_sequence_hook(unsigned int stage);
+#define WINE_FSYNC_WAITV_TEST_HOOK(stage) test_sequence_hook(stage)
 #include "fsync_waitv.h"
+static void test_sequence_hook(unsigned int stage)
+{
+    if (stage != __atomic_load_n(&sequence_hook_target, __ATOMIC_ACQUIRE)) return;
+    __atomic_store_n(&sequence_hook_seen, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&sequence_hook_release, __ATOMIC_ACQUIRE)) usleep(1000);
+}
 struct wine_futex_waitv { uint64_t val; uint64_t uaddr; uint32_t flags; uint32_t __reserved; };
 #define futex_waitv wine_futex_waitv
 #define u64_to_ptr(value) ((void *)(uintptr_t)(value))
@@ -335,6 +346,82 @@ static uint32_t mutex_word;
 static uint32_t second_word;
 static void *get_shm(unsigned int index) { (void)index; return &sequence_word; }
 """ + helper + r"""
+static int sequence_wait_result = -99;
+static int sequence_wait_error;
+static void *sequence_fallback_waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&apc_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { WINE_FSYNC_WAITV_NO_KEY, WINE_FSYNC_WAITV_NO_KEY };
+    (void)unused;
+    sequence_wait_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+    sequence_wait_error = errno;
+    return NULL;
+}
+static void wait_for_sequence_hook(void)
+{
+    unsigned int attempt;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&sequence_hook_seen, __ATOMIC_ACQUIRE)) return;
+        usleep(1000);
+    }
+    fprintf(stderr, "FAIL: timed out waiting for sequence race hook\\n");
+    exit(30);
+}
+static void run_sequence_fallback_races(void)
+{
+    pthread_t thread;
+
+    /* Notification after fallback registration but before sequence snapshot. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) exit(31);
+    wait_for_sequence_hook();
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) exit(32);
+    puts("PASS: sequence fallback catches notification before sequence snapshot");
+
+    /* Notification after sequence snapshot but before the object-state recheck. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_SEQUENCE_SNAPSHOT, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) exit(33);
+    wait_for_sequence_hook();
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) exit(34);
+    puts("PASS: sequence fallback catches notification after snapshot during state recheck");
+
+    /* Notification after state recheck but before FUTEX_WAIT_BITSET. The old
+     * expected sequence must make the real futex syscall return EAGAIN. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_SEQUENCE_BEFORE_WAIT, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) exit(35);
+    wait_for_sequence_hook();
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) exit(36);
+    puts("PASS: sequence fallback closes snapshot-to-futex lost-wake window");
+    __atomic_store_n(&sequence_hook_target, 0, __ATOMIC_RELEASE);
+}
 static int wait_result = -99;
 static int wait_error;
 static int mutex_result = -99;
@@ -402,6 +489,7 @@ int main(void)
     pthread_t thread;
     unsigned int attempt;
     wine_fsync_waitv_registry_init(waitv_registry);
+    run_sequence_fallback_races();
 
     /* Model fsync_abandon_mutex(): owner tid becomes the abandoned sentinel. */
     mutex_word = 123;
