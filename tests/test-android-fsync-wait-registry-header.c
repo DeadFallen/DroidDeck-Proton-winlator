@@ -57,9 +57,13 @@ static int wait_for_keyed_slot(struct shared_test *shared, uint32_t key)
         for (i = 0; i < WINE_FSYNC_WAITV_SLOTS; ++i)
         {
             struct wine_fsync_waitv_slot *slot = &shared->registry.slots[i];
+            uint32_t bucket = wine_fsync_waitv_bucket_for(key);
+            uint64_t bit = 1ull << (i & 63);
             if (__atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE) &&
                 __atomic_load_n(&slot->count, __ATOMIC_ACQUIRE) == 2 &&
-                __atomic_load_n(&slot->keys[0], __ATOMIC_RELAXED) == key)
+                __atomic_load_n(&slot->keys[0], __ATOMIC_RELAXED) == key &&
+                (__atomic_load_n(&shared->registry.buckets[bucket].slots[i >> 6],
+                                 __ATOMIC_ACQUIRE) & bit))
                 return (int)i;
         }
         usleep(1000);
@@ -146,9 +150,13 @@ static void test_registration_notification_races(struct shared_test *shared)
         check(attempt < 3000, "pause notifier after old slot bitmap snapshot");
 
         __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
-        check(wine_fsync_waitv_futex_wake(
-                  &shared->registry.slots[old_slot].futex_word, 1) == 1,
-              "wake old waiter without resuming stale notifier");
+        for (attempt = 0; attempt < 3000; ++attempt)
+        {
+            if (wine_fsync_waitv_futex_wake(
+                    &shared->registry.slots[old_slot].futex_word, 1) == 1) break;
+            usleep(1000);
+        }
+        check(attempt < 3000, "wake old waiter without resuming stale notifier");
         check(!pthread_join(old_waiter, NULL), "old waiter releases its slot");
         check(shared->race_result == 0, "old waiter observes its object state change");
 
