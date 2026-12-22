@@ -329,6 +329,44 @@ static void *fallback_reap_worker(void *unused)
     return NULL;
 }
 
+static void *fallback_register_after_overflow(void *unused)
+{
+    int slot;
+    (void)unused;
+    slot = wine_fsync_waitv_fallback_register(registry);
+    return slot == -1 ? (void *)1 : (void *)2;
+}
+
+static void test_fallback_overflow_skips_reclamation(void)
+{
+    pthread_t thread;
+    void *result = NULL;
+    unsigned int i;
+    uint64_t live_owner = wine_fsync_waitv_owner();
+
+    wine_fsync_waitv_registry_init(registry);
+    for (i = 0; i < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++i)
+    {
+        __atomic_store_n(&registry->fallback_slots[i].owner, live_owner, __ATOMIC_RELEASE);
+        __atomic_or_fetch(&registry->fallback_used[i >> 6],
+                          1ull << (i & 63), __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&registry->fallback_overflow, 1, __ATOMIC_RELEASE);
+
+    /* If registration tries to sweep, the hook terminates the worker thread. */
+    injected_stage = WINE_FSYNC_WAITV_TEST_FALLBACK_SWEEP;
+    check(!pthread_create(&thread, NULL, fallback_register_after_overflow, NULL),
+          "create overflow-mode fallback registration");
+    check(!pthread_join(thread, &result), "join overflow-mode fallback registration");
+    injected_stage = 0;
+    check(result == (void *)1, "sticky overflow bypasses fallback allocation and sweep");
+    check(wine_fsync_waitv_fallback_active(registry),
+          "sticky overflow continues broad sequence notifications");
+    for (i = 0; i < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++i)
+        check(__atomic_load_n(&registry->fallback_slots[i].owner, __ATOMIC_ACQUIRE) == live_owner,
+              "overflow fast path leaves existing fallback owners untouched");
+}
+
 static void test_fallback_owner_recovery(void)
 {
     const unsigned int crash_stages[] = {
@@ -492,6 +530,7 @@ int main(void)
     test_concurrent_fallback_sweepers();
     test_primary_allocation_pressure();
     test_fallback_owner_recovery();
+    test_fallback_overflow_skips_reclamation();
     puts("Android FSYNC owner recovery, fallback recovery, and concurrent reaper tests: PASS");
     return 0;
 }
