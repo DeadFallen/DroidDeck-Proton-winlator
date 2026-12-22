@@ -605,6 +605,18 @@ static void test_eintr(struct shared_test *shared)
     }
 
     while (!__atomic_load_n(&shared->ready[0], __ATOMIC_ACQUIRE)) usleep(1000);
+    for (attempt = 0; attempt < 2000; ++attempt)
+    {
+        if (find_slot_for_pid(&shared->registry, child) < WINE_FSYNC_WAITV_SLOTS) break;
+        usleep(1000);
+    }
+    check(attempt < 2000, "EINTR waiter publishes its registry slot before signal delivery");
+
+    /*
+     * The first signal can race with the transition from registration to the
+     * futex syscall. Keep retrying until the blocked syscall is interrupted;
+     * then verify the normal error-return path releases every registry link.
+     */
     for (attempt = 0; attempt < 100; ++attempt)
     {
         kill(child, SIGUSR1);
@@ -619,6 +631,14 @@ static void test_eintr(struct shared_test *shared)
           "EINTR waiter exits");
     check(shared->results[0] == -1 && shared->errors[0] == EINTR,
           "EINTR is propagated to Wine caller");
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_WORDS; ++attempt)
+        check(__atomic_load_n(&shared->registry.used[attempt], __ATOMIC_ACQUIRE) == 0,
+              "EINTR error path releases every waiter slot");
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_BUCKETS; ++attempt)
+        for (unsigned int word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+            check(__atomic_load_n(&shared->registry.buckets[attempt].slots[word],
+                                  __ATOMIC_ACQUIRE) == 0,
+                  "EINTR error path removes every keyed bucket registration");
 }
 
 static void test_dead_slot_sweep(struct shared_test *shared)
