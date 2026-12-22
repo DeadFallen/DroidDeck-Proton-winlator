@@ -217,6 +217,7 @@ bitmap reads.
 - CI run 123 additionally passed the real sequence-fallback helper race scenarios described above: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51052749092.
 - CI run 128 passed concurrent primary/fallback reaper tests (100 fallback-sweeper rounds), registry and sequence tests, NDK r27d Bionic syntax checks, pinned Wine transformations, and integration checks including shared-memory initialization/cleanup ordering: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51057356208.
 - CI run 129 passed the strengthened shared-memory lifecycle integration assertions: server mapping initialization precedes `atexit` registration, and cleanup order is unmap, close, unlink. Registry/sequence tests, NDK r27d syntax, and pinned Wine transformations also passed: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51060961601.
+- CI run #135 passed after correcting the integration assertion to accept both `obj.shm_idx` and `obj->shm_idx` expressions for stable-key object wakeups. Selective waiter registration/wake tests, shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, pinned Wine 11.19 patch application, and the complete source-integration validation all passed: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51067218835.
 - These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
 
 ## Repository boundaries and cross-repository changes
