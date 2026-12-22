@@ -186,6 +186,39 @@ static struct wine_fsync_waitv_registry *waitv_registry;
     "ntdll wait registry globals",
 )
 
+# Map the same registry object that wineserver created. The ntdll side
+# must not use an uninitialized process-local pointer for wait registration.
+init_start, init_end = function_span(text, "void fsync_init( DWORD pid )")
+init_body = text[init_start:init_end]
+map_anchor = "    current_pid = pid;"
+map_code = """#ifdef __ANDROID__
+    snprintf( waitv_shm_name, sizeof(waitv_shm_name), "%s-waitv", shm_name );
+    if ((waitv_shm_fd = shm_open( waitv_shm_name, O_RDWR, 0600 )) == -1)
+    {
+        ERR( "Failed to open FSYNC wait registry %s: %s\\n", waitv_shm_name, strerror(errno) );
+        exit(1);
+    }
+    if (fstat( waitv_shm_fd, &st ) == -1 || st.st_size != sizeof(*waitv_registry))
+    {
+        ERR( "Invalid FSYNC wait registry size for %s\\n", waitv_shm_name );
+        exit(1);
+    }
+    waitv_registry = mmap( NULL, sizeof(*waitv_registry), PROT_READ | PROT_WRITE,
+                           MAP_SHARED, waitv_shm_fd, 0 );
+    if (waitv_registry == MAP_FAILED)
+    {
+        ERR( "Failed to map FSYNC wait registry %s: %s\\n", waitv_shm_name, strerror(errno) );
+        waitv_registry = NULL;
+        exit(1);
+    }
+#endif
+
+"""
+if init_body.count(map_anchor) != 1:
+    raise SystemExit("ntdll fsync_init current_pid anchor is not unique")
+init_body = init_body.replace(map_anchor, map_code + map_anchor, 1)
+text = text[:init_start] + init_body + text[init_end:]
+
 # The global sequence is retained only as a rare fallback when a wait vector
 # contains an unknown key or all registry slots are occupied.
 registry_helpers = """#ifdef __ANDROID__
