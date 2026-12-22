@@ -35,7 +35,7 @@ name is the ordinary name with the `-waitv` suffix. The companion mapping contai
 `struct wine_fsync_waitv_registry`, defined in
 `android-fsync-waitv.h`.
 
-The server initializes and maps the registry. Each ntdll process derives the same name
+The server initializes and maps the registry. If a stale companion object exists, the server removes it before creating the new object and treats unexpected unlink errors as fatal. Each ntdll process derives the same name
 from the ordinary FSYNC shared-memory name, opens it read/write, checks that its size
 matches the expected structure, and maps it with `MAP_SHARED`. The client and server
 therefore operate on the same registry rather than process-local copies.
@@ -106,6 +106,8 @@ The transformation scripts reject an unexpected Wine commit and use exact source
 A successful transformation means the patch applied; it does not mean Wine compiled or
 ran successfully.
 
+Latest complete source-level validation: [CI run 83](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51026052611) passed registry tests, shared-sequence baseline tests, both pinned-source transformations, and all integration checks. This remains host-side validation only.
+
 The CI workflow is
 [`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
 It runs registry/state-recovery tests, the shared-sequence baseline, applies both
@@ -120,8 +122,8 @@ Keep these validation levels separate:
 |---|---|---|
 | Registry unit/stress tests | Slot allocation, wake matching, recovery and reaper behavior in host tests | CI has passed these on recent runs |
 | Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI has passed these on recent runs |
-| Patch application | Both transformations match and modify the pinned Wine source | CI run 81 passed this step |
-| Full integration checks | Expected client/server wiring, notifier paths, compile harness and fallback behavior | CI run 81 failed; run 82 is the current recheck |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run 83 passed |
+| Full integration checks | Expected client/server wiring, notifier paths, compile harness and fallback behavior | CI run 83 passed all integration checks |
 | Android ARM64 compile | NDK/Bionic headers, ABI, warnings and link behavior in the target build | Not yet established by the host-only checks |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
@@ -157,4 +159,4 @@ source-level steps. Those actions require a separate explicit go-ahead.
   notification path.
 - Host-side harnesses cannot reproduce all Android process-shared futex, Bionic, scheduler,
   wineserver shutdown, or device memory-pressure behavior.
-- The current CI integration gate must pass before treating the source wiring as stable.
+- CI run 83 passed the current source-integration gate. This does not replace Android ARM64 compilation or on-device runtime validation.
