@@ -47,9 +47,11 @@ companion mapping and unlinks its name. This is an `atexit` cleanup path, not cr
 `SIGKILL`, kernel termination, or a process crash can leave the shared-memory name behind.
 A subsequent wineserver startup removes a stale companion name before creating a fresh
 registry. Existing client mappings to the old object are not migrated to the new inode.
-Whether every surviving client is reliably torn down and reconnects after an abnormal
-wineserver death is not established by the host tests and remains an explicit runtime
-lifecycle risk.
+The pinned Wine 11.19 `server_connect()` path retries connection setup when a server exits
+before accepting a new connection, but that is a fresh-connection path; it does not prove
+that already-connected client threads blocked in a futex are terminated or reattached after
+an abnormal server death. That surviving-client case remains an explicit runtime lifecycle
+risk.
 
 The integration harness checks that the server fully initializes the companion mapping
 before registering normal-exit cleanup, and that cleanup unmaps, closes, then unlinks it.
