@@ -137,6 +137,7 @@ static inline int wine_fsync_waitv_changed(const struct wine_fsync_waitv_entry *
 #define WINE_FSYNC_WAITV_TEST_FALLBACK_BITMAP_PUBLISHED 11u
 #define WINE_FSYNC_WAITV_TEST_SEQUENCE_SNAPSHOT 12u
 #define WINE_FSYNC_WAITV_TEST_SEQUENCE_BEFORE_WAIT 13u
+#define WINE_FSYNC_WAITV_TEST_WAKE_BITMAP_SNAPSHOT 14u
 #ifndef WINE_FSYNC_WAITV_TEST_HOOK
 #define WINE_FSYNC_WAITV_TEST_HOOK(stage) ((void)0)
 #endif
