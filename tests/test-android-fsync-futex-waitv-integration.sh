@@ -114,10 +114,28 @@ for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
     if token not in init:
         raise SystemExit("ntdll registry attachment missing: " + token)
 
-# Every current server notifier callsite wakes all matching keyed waiters.
-server_notify_calls = re.findall(r"android_fsync_notify_waiters\s*\(([^;]*)\);", server)
-if not server_notify_calls or any("INT_MAX" not in args for args in server_notify_calls):
-    raise SystemExit("server notifier callsites must retain INT_MAX wake capacity")
+# Verify the actual server signaler functions, rather than regex-matching
+# arbitrary text around the notifier name. Both paths must wake all keyed
+# waiters and carry the object's stable shared-memory index.
+def server_function(signature):
+    start = server.find(signature)
+    if start < 0:
+        raise SystemExit("missing server signaler: " + signature)
+    brace = server.find("{", start)
+    depth = 0
+    for pos in range(brace, len(server)):
+        if server[pos] == "{":
+            depth += 1
+        elif server[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return server[brace:pos + 1]
+    raise SystemExit("unterminated server signaler: " + signature)
+
+for signature in ("void fsync_set_event(", "void fsync_abandon_mutex("):
+    signaler = server_function(signature)
+    if "android_fsync_notify_waiters( shm_idx, INT_MAX );" not in signaler:
+        raise SystemExit("server signaler must notify keyed waiters with INT_MAX: " + signature)
 
 # All object futex wake callsites in ntdll must carry the stable shared index.
 object_wakes = re.findall(
