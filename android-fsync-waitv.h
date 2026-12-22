@@ -138,6 +138,7 @@ static inline int wine_fsync_waitv_changed(const struct wine_fsync_waitv_entry *
 #define WINE_FSYNC_WAITV_TEST_SEQUENCE_SNAPSHOT 12u
 #define WINE_FSYNC_WAITV_TEST_SEQUENCE_BEFORE_WAIT 13u
 #define WINE_FSYNC_WAITV_TEST_WAKE_BITMAP_SNAPSHOT 14u
+#define WINE_FSYNC_WAITV_TEST_FALLBACK_SWEEP 15u
 #ifndef WINE_FSYNC_WAITV_TEST_HOOK
 #define WINE_FSYNC_WAITV_TEST_HOOK(stage) ((void)0)
 #endif
@@ -225,7 +226,14 @@ static inline void wine_fsync_waitv_fallback_sweep_dead(struct wine_fsync_waitv_
 static inline int wine_fsync_waitv_fallback_register(struct wine_fsync_waitv_registry *registry)
 {
     unsigned int index;
-    uint64_t owner = wine_fsync_waitv_owner();
+    uint64_t owner;
+
+    /*
+     * Overflow is sticky for the wineserver lifetime. Broad sequence wakeups
+     * are already guaranteed, so do not scan, probe owners, or consume slots.
+     */
+    if (__atomic_load_n(&registry->fallback_overflow, __ATOMIC_ACQUIRE)) return -1;
+    owner = wine_fsync_waitv_owner();
 
 retry:
     for (index = 0; index < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++index)
@@ -245,6 +253,7 @@ retry:
         return (int)index;
     }
 
+    WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_SWEEP);
     wine_fsync_waitv_fallback_sweep_dead(registry);
     for (index = 0; index < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++index)
         if (!__atomic_load_n(&registry->fallback_slots[index].owner, __ATOMIC_ACQUIRE))
