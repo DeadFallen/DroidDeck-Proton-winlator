@@ -166,7 +166,7 @@ The transformation scripts reject an unexpected Wine commit and use exact source
 A successful transformation means the patch applied; it does not mean Wine compiled or
 ran successfully.
 
-Latest complete source-level validation: [CI run 151](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51099013903) passed registry tests, shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. Coverage includes deterministic lost-wake windows in the extracted Wine sequence-fallback helper, notifier snapshot versus slot reuse, primary and fallback timeout/EINTR cleanup, isolated sticky-overflow behavior, and the post-overflow registration fast path. Test hooks compile to no-ops in production. This remains source/host validation only.
+Latest complete source-level validation: [CI run 152](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51130527109) passed registry tests, shared-sequence baseline tests, the wineserver peer-death poll probe, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. Coverage includes deterministic lost-wake windows in the extracted Wine sequence-fallback helper, notifier snapshot versus slot reuse, primary and fallback timeout/EINTR cleanup, sticky-overflow behavior, and the host-kernel POLLHUP probe with queued SCM_RIGHTS. Test hooks compile to no-ops in production. This remains source/host validation only; it is not Android device-runtime evidence.
 
 The CI workflow is
 [`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
