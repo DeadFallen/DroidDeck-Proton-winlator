@@ -261,32 +261,16 @@ static inline int wine_fsync_waitv_fallback_active(struct wine_fsync_waitv_regis
 {
     unsigned int word;
 
+    /*
+     * This function runs on every object notification. Keep it syscall-free:
+     * a published bit is sufficient to require the broad sequence wake. Dead
+     * owners are reclaimed on fallback-table allocation pressure, not here.
+     * A stale bit can cause extra wakeups, but cannot lose a waiter.
+     */
     if (__atomic_load_n(&registry->fallback_overflow, __ATOMIC_ACQUIRE)) return 1;
     for (word = 0; word < WINE_FSYNC_WAITV_FALLBACK_WORDS; ++word)
-    {
-        uint64_t bits = __atomic_load_n(&registry->fallback_used[word], __ATOMIC_ACQUIRE);
-        while (bits)
-        {
-            unsigned int bit = (unsigned int)__builtin_ctzll(bits);
-            unsigned int index = word * 64 + bit;
-            uint64_t owner = __atomic_load_n(&registry->fallback_slots[index].owner,
-                                             __ATOMIC_ACQUIRE);
-            bits &= bits - 1;
-            if (owner && wine_fsync_waitv_thread_dead(owner & WINE_FSYNC_WAITV_OWNER_MASK))
-            {
-                uint64_t reaper = wine_fsync_waitv_owner() | WINE_FSYNC_WAITV_OWNER_RELEASING;
-                if (__atomic_compare_exchange_n(&registry->fallback_slots[index].owner,
-                                                 &owner, reaper, 0,
-                                                 __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-                {
-                    WINE_FSYNC_WAITV_TEST_HOOK(WINE_FSYNC_WAITV_TEST_FALLBACK_REAPER_CLAIMED);
-                    wine_fsync_waitv_fallback_clear(registry, index);
-                }
-            }
-            else if (owner && !(owner & WINE_FSYNC_WAITV_OWNER_RELEASING))
-                return 1;
-        }
-    }
+        if (__atomic_load_n(&registry->fallback_used[word], __ATOMIC_ACQUIRE))
+            return 1;
     return 0;
 }
 
