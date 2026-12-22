@@ -77,8 +77,8 @@ static void *keyed_reuse_race_waiter(void *arg)
 {
     struct shared_test *shared = arg;
     struct wine_fsync_waitv_entry entries[2] = {
-        { &shared->race_word[0], 0, 888 },
-        { &shared->race_word[1], 0, 889 }
+        { &shared->race_word[0], 0, 1801 },
+        { &shared->race_word[1], 0, 1802 }
     };
     int result = wine_fsync_waitv_wait(&shared->registry, entries, 2,
                                        NULL, CLOCK_MONOTONIC);
@@ -124,6 +124,10 @@ static void test_registration_notification_races(struct shared_test *shared)
           "post-publication object recheck closes keyed notifier registration race");
 
     /*
+     * Keys 777 and 1801 deliberately hash to the same bucket. The stale
+     * bitmap snapshot therefore still contains the reused slot bit; exact-key
+     * validation, not merely bucket membership, must reject the new waiter.
+     *
      * Freeze a notifier after it snapshots the old slot bit. Let the old
      * waiter finish and reuse that same slot for a different key. The stale
      * notifier must inspect the new slot contents and must not wake it.
@@ -168,7 +172,7 @@ static void test_registration_notification_races(struct shared_test *shared)
         __atomic_store_n(&shared->race_result, -99, __ATOMIC_RELEASE);
         check(!pthread_create(&new_waiter, NULL, keyed_reuse_race_waiter, shared),
               "create new waiter reusing old slot");
-        new_slot = wait_for_keyed_slot(shared, 888);
+        new_slot = wait_for_keyed_slot(shared, 1801);
         check(new_slot == old_slot, "new key reuses the released registry slot");
 
         __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
@@ -178,7 +182,7 @@ static void test_registration_notification_races(struct shared_test *shared)
               "stale notifier does not wake a reused slot registered for another key");
 
         __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
-        check(wine_fsync_waitv_wake(&shared->registry, 888, INT_MAX) == 1,
+        check(wine_fsync_waitv_wake(&shared->registry, 1801, INT_MAX) == 1,
               "current key still wakes the reused slot");
         check(!pthread_join(new_waiter, NULL), "join new keyed waiter");
         check(__atomic_load_n(&shared->race_result, __ATOMIC_ACQUIRE) == 0,
