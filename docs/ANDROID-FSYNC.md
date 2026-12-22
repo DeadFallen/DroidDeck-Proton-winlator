@@ -42,7 +42,7 @@ therefore operate on the same registry rather than process-local copies.
 
 The registry uses fixed-size slots and hash buckets. Each waiter publishes the FSYNC
 shared-memory indices of the objects in its wait vector as stable keys. Each bucket has a
-sticky bitmap-word summary, published before its slot bit, so a notifier scans only words
+sticky bitmap-word summary, published after its slot bit, so a notifier scans only words
 that have ever contained a waiter rather than all 16 words. These per-bucket summaries add
 8,192 bytes to the shared registry. Bucket collisions are allowed,
 but a wake is accepted only after checking exact keys. A wake is followed by
