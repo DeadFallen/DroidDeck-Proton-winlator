@@ -308,8 +308,11 @@ static void test_fallback_owner_recovery(void)
             crash_stages[n] == WINE_FSYNC_WAITV_TEST_FALLBACK_USED_CLEARED)
             wine_fsync_waitv_fallback_sweep_dead(registry);
         else
-            check(!wine_fsync_waitv_fallback_active(registry),
-                  "notifier scan reclaims dead published fallback owner");
+            check(wine_fsync_waitv_fallback_active(registry),
+                  "published dead owner keeps sequence wake enabled until sweep");
+        wine_fsync_waitv_fallback_sweep_dead(registry);
+        check(!wine_fsync_waitv_fallback_active(registry),
+              "allocation-pressure sweep reclaims dead fallback owner");
         verify_fallback_clean("fallback crash window recovered");
     }
 
@@ -325,8 +328,11 @@ static void test_fallback_owner_recovery(void)
         check(!pthread_join(thread, NULL), "join faulting fallback reaper");
         injected_stage = 0;
         wait_for_fallback_owner_exit(fallback_orphan_slot);
+        check(wine_fsync_waitv_fallback_active(registry),
+              "dead fallback reaper keeps sequence wake enabled until sweep");
+        wine_fsync_waitv_fallback_sweep_dead(registry);
         check(!wine_fsync_waitv_fallback_active(registry),
-              "notifier scan takes over dead fallback reaper");
+              "fallback sweep takes over dead fallback reaper");
         verify_fallback_clean("dead fallback reaper takeover");
     }
 
