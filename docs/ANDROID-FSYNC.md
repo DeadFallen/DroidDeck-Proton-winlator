@@ -41,8 +41,10 @@ matches the expected structure, and maps it with `MAP_SHARED`. The client and se
 therefore operate on the same registry rather than process-local copies.
 
 The registry uses fixed-size slots and hash buckets. Each waiter publishes the FSYNC
-shared-memory indices of the objects in its wait vector as stable keys. Bucket collisions
-are allowed, but a wake is accepted only after checking exact keys. A wake is followed by
+shared-memory indices of the objects in its wait vector as stable keys. Each bucket has a
+sticky bitmap-word summary, published before its slot bit, so a notifier scans only words
+that have ever contained a waiter rather than all 16 words. Bucket collisions are allowed,
+but a wake is accepted only after checking exact keys. A wake is followed by
 a recheck of the actual futex/object state, so a bucket collision is not itself a
 successful wait result.
 
@@ -68,7 +70,9 @@ not prove immunity to PID/TID reuse; this remains an explicit open issue.
 - Multi-object keyed waits register in per-object hash buckets.
 - Signalers wake slots matching the relevant FSYNC shared-memory index.
 - Waiters rescan the vector and recheck object state after wakeups.
-- Unknown/unkeyed entries and registry exhaustion use the shared sequence futex fallback. Each fallback waiter owns a recoverable PID/TID slot in a separate shared table. The notifier's hot path checks only the published bitmap and performs no owner-liveness syscalls; dead owners are reclaimed when fallback-table allocation pressure triggers a sweep.
+- Unknown/unkeyed entries and registry exhaustion use the shared sequence futex fallback. Each fallback waiter owns a recoverable PID/TID slot in a separate shared table. The notifier's hot path checks a sticky summary of bitmap words and then only the published
+bitmap words; it performs no owner-liveness syscalls. Dead owners are reclaimed when
+fallback-table allocation pressure triggers a sweep.
 - APC entries are unkeyed. Multi-object APC waits therefore use the sequence fallback;
   notifier paths advance and wake that sequence while fallback waiters exist.
 - Mixed FSYNC/server-object waits release acquired FSYNC references and fall back to the
@@ -162,7 +166,9 @@ source-level steps. Those actions require a separate explicit go-ahead.
   with a shared bitmap. The wineserver notifier checks the published bitmap without probing each owner; fallback-table allocation pressure triggers dead-owner reclamation;
   registration and release use the same crash-recoverable owner/reaper protocol as the
   primary keyed registry. Stale crash entries may temporarily keep broad sequence
-  notifications enabled until a fallback-table sweep reclaims them. This adds 8,320 bytes to the shared registry.
+  notifications enabled until a fallback-table sweep reclaims them. This adds 8,320 bytes to the shared registry. Sticky word summaries reduce notifier scans
+to bitmap words that have actually been used; stale summary bits only cause harmless extra
+bitmap reads.
 - If all fallback-owner slots are occupied, `fallback_overflow` is set permanently for
   that wineserver lifetime and notifications keep using broad sequence wakeups. This is a
   deliberate safe degradation: no waiter is missed, but selective-wake performance is
