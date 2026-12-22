@@ -113,7 +113,7 @@ The transformation scripts reject an unexpected Wine commit and use exact source
 A successful transformation means the patch applied; it does not mean Wine compiled or
 ran successfully.
 
-Latest complete source-level validation: [CI run 83](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51026052611) passed registry tests, shared-sequence baseline tests, both pinned-source transformations, and all integration checks. This remains host-side validation only.
+Latest complete source-level validation: [CI run 120](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51049811584) passed registry tests (including deterministic keyed and fallback registration-versus-notifier race tests), shared-sequence baseline tests, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. This remains source/host validation only.
 
 The CI workflow is
 [`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
@@ -127,11 +127,11 @@ Keep these validation levels separate:
 
 | Level | What it establishes | Current status |
 |---|---|---|
-| Registry unit/stress tests | Slot allocation, wake matching, recovery and reaper behavior in host tests | CI has passed these on recent runs |
+| Registry unit/stress tests | Slot allocation, wake matching, recovery/reaper behavior, sparse summaries, and deterministic registration-versus-notifier race windows | CI run 120 passed |
 | Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI has passed these on recent runs |
-| Patch application | Both transformations match and modify the pinned Wine source | CI run 83 passed |
-| Full integration checks | Expected client/server wiring, notifier paths, compile harness and fallback behavior | CI run 83 passed all integration checks |
-| Android Bionic syntax check | Three FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run 87 passed; syntax-only, no link |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run 120 passed |
+| Full integration checks | Expected client/server wiring, notifier paths, compile harness and fallback behavior | CI run 120 passed all integration checks |
+| Android Bionic syntax check | Three FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run 120 passed; syntax-only, no link |
 | Full Android ARM64 Wine compile | Complete Wine/ntdll/wineserver compilation, ABI and link behavior in the target build | Not yet established |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
@@ -186,4 +186,5 @@ bitmap reads.
 - CI run 109 passed the syscall-free fallback notifier, sticky sparse bitmap-word summaries with sequentially consistent publication ordering, sparse-word regression tests, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 110 passed fallback-owner crash-window recovery, fallback-table allocation-pressure reclamation, sticky bitmap summaries, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - CI run 111 passed primary waiter-table allocation-pressure recovery, fallback-owner crash-window and allocation-pressure recovery, sticky bitmap summaries, host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
+- CI run 120 passed deterministic races where keyed and fallback notification arrives after the bitmap bit but before the sticky summary is published; the waiter-side object recheck closes both windows. The run also passed host registry/wait-all tests, Android NDK r27d syntax checks, pinned Wine 11.19 transformations, and source-integration harness.
 - These checks do not replace a complete Android ARM64 Wine build or on-device runtime validation.
