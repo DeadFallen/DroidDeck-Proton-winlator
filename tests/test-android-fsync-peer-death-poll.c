@@ -4,9 +4,11 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdint.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -192,10 +194,112 @@ static int test_local_shutdown(void)
     return 0;
 }
 
+struct eventfd_poll_state
+{
+    int socket_fd;
+    int cancel_fd;
+    int result;
+    int error;
+    short socket_revents;
+    short cancel_revents;
+};
+
+static void *poll_with_cancel_fd(void *opaque)
+{
+    struct eventfd_poll_state *state = opaque;
+    struct pollfd fds[2] = {
+        { .fd = state->socket_fd, .events = 0, .revents = 0 },
+        { .fd = state->cancel_fd, .events = POLLIN, .revents = 0 }
+    };
+
+    state->result = poll(fds, 2, 3000);
+    state->error = errno;
+    state->socket_revents = fds[0].revents;
+    state->cancel_revents = fds[1].revents;
+    return NULL;
+}
+
+static int test_eventfd_cancellation(void)
+{
+    int sockets[2];
+    int cancel_fd;
+    pthread_t thread;
+    struct eventfd_poll_state state;
+    uint64_t one = 1, value;
+    char sent = 'q', received = 0;
+
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) < 0)
+    {
+        perror("eventfd cancellation socketpair");
+        return 1;
+    }
+    cancel_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (cancel_fd < 0)
+    {
+        perror("eventfd");
+        close(sockets[0]);
+        close(sockets[1]);
+        return 1;
+    }
+
+    memset(&state, 0, sizeof(state));
+    state.socket_fd = sockets[0];
+    state.cancel_fd = cancel_fd;
+    if (pthread_create(&thread, NULL, poll_with_cancel_fd, &state))
+    {
+        fprintf(stderr, "eventfd cancellation pthread_create failed\n");
+        close(cancel_fd);
+        close(sockets[0]);
+        close(sockets[1]);
+        return 1;
+    }
+
+    /* eventfd is level-triggered: a write before or during poll cannot be lost. */
+    if (write(cancel_fd, &one, sizeof(one)) != sizeof(one))
+    {
+        perror("eventfd cancellation write");
+        pthread_join(thread, NULL);
+        close(cancel_fd);
+        close(sockets[0]);
+        close(sockets[1]);
+        return 1;
+    }
+
+    pthread_join(thread, NULL);
+    if (state.result != 1 || !(state.cancel_revents & POLLIN) || state.socket_revents)
+    {
+        fprintf(stderr,
+                "eventfd cancellation poll returned %d (errno=%d, socket=0x%x, cancel=0x%x)\n",
+                state.result, state.error, state.socket_revents, state.cancel_revents);
+        close(cancel_fd);
+        close(sockets[0]);
+        close(sockets[1]);
+        return 1;
+    }
+
+    if (read(cancel_fd, &value, sizeof(value)) != sizeof(value) || value != 1 ||
+        send(sockets[1], &sent, sizeof(sent), 0) != sizeof(sent) ||
+        recv(sockets[0], &received, sizeof(received), 0) != sizeof(received) ||
+        received != sent)
+    {
+        fprintf(stderr, "eventfd cancellation disturbed socket or failed to drain eventfd\n");
+        close(cancel_fd);
+        close(sockets[0]);
+        close(sockets[1]);
+        return 1;
+    }
+
+    close(cancel_fd);
+    close(sockets[0]);
+    close(sockets[1]);
+    return 0;
+}
+
 int main(void)
 {
     if (test_peer_death()) return 1;
     if (test_local_shutdown()) return 1;
-    puts("PASS: poll(events=0) observes POLLHUP after peer death and local shutdown");
+    if (test_eventfd_cancellation()) return 1;
+    puts("PASS: peer HUP, local shutdown wakeup, and eventfd monitor cancellation");
     return 0;
 }
