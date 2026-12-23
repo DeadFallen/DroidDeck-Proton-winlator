@@ -13,6 +13,8 @@ on:
       - "tests/test-android-fsync-futex-waitv-integration.sh"
       - "tests/test-android-fsync-peer-death-poll.c"
       - "tests/test-android-fsync-exit-arbitration.c"
+      - "android-fsync-poll-policy.h"
+      - "tests/test-android-fsync-poll-policy.c"
       - "android-patch-application.txt"
       - "tests/test-android-fsync-wait-all-rollback.c"
       - "tests/android-fsync-wait-registry-prototype.c"
@@ -79,7 +81,8 @@ jobs:
             tests/test-android-fsync-wait-registry-owner-recovery.c \
             tests/test-android-fsync-wait-all-rollback.c \
             tests/test-android-fsync-peer-death-poll.c \
-            tests/test-android-fsync-exit-arbitration.c
+            tests/test-android-fsync-exit-arbitration.c \\
+            tests/test-android-fsync-poll-policy.c
           do
             echo "Bionic syntax check: $source"
             "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
