@@ -166,7 +166,7 @@ The transformation scripts reject an unexpected Wine commit and use exact source
 A successful transformation means the patch applied; it does not mean Wine compiled or
 ran successfully.
 
-Latest complete source-level validation: [CI run #161](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51281269082) passed registry and shared-sequence tests, the wineserver peer-death poll probe, eventfd cancellation/socket-preservation probe, local-exit/server-death arbitration model, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all source-integration checks. The test documentation now explicitly states that its pre-poll start flag does not prove the poll thread was already blocked when local shutdown was triggered. The eventfd probe verifies persistent cancellation readiness and socket preservation. The arbitration test is a model, not production lifecycle coverage. This remains source/host validation only; it is not Android device-runtime evidence.
+Latest complete source-level validation: [CI run #162](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51281702892) passed registry and shared-sequence tests, the wineserver peer-death poll probe, deterministic pre-signaled eventfd cancellation probe, local-exit/server-death arbitration model, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all source-integration checks. The eventfd probe verifies persistent cancellation readiness when the signal is written before the poll worker is created; it does not prove wakeup of a thread already blocked in poll(). The arbitration test is a model, not production lifecycle coverage. This remains source/host validation only; it is not Android device-runtime evidence. CI #168 is currently adding the pure poll-observation policy matrix: the host tests and Bionic syntax check have passed, while pinned Wine patch application and integration checks are still running.
 
 The CI workflow is
 [`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
@@ -201,8 +201,9 @@ performance.
 
 The candidate `fd_socket` plus dedicated eventfd cancellation design and its unresolved
 requirements are documented separately in [ANDROID-FSYNC-MONITOR-DESIGN.md](ANDROID-FSYNC-MONITOR-DESIGN.md).
-No production monitor has been implemented. CI #161 validates only host probes, a lifecycle
-arbitration model, Bionic syntax, pinned patch application, and source integration. Complete
+No production monitor has been implemented. CI #162 validates only host probes, a lifecycle
+arbitration model, Bionic syntax, pinned patch application, and source integration. The
+new poll-observation classifier is test/policy code only and is not wired into Wine. Complete
 exit-path coverage, fail-closed startup, poll-error handling, descriptor/join ordering, a
 proven process-wide termination path, and device resource/runtime validation remain blockers.
 
