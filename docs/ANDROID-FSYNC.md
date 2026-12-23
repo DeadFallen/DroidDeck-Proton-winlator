@@ -166,7 +166,7 @@ The transformation scripts reject an unexpected Wine commit and use exact source
 A successful transformation means the patch applied; it does not mean Wine compiled or
 ran successfully.
 
-Latest complete source-level validation: [CI run 152](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51130527109) passed registry tests, shared-sequence baseline tests, the wineserver peer-death poll probe, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all integration checks. Coverage includes deterministic lost-wake windows in the extracted Wine sequence-fallback helper, notifier snapshot versus slot reuse, primary and fallback timeout/EINTR cleanup, sticky-overflow behavior, and the host-kernel POLLHUP probe with queued SCM_RIGHTS. Test hooks compile to no-ops in production. This remains source/host validation only; it is not Android device-runtime evidence.
+Latest complete source-level validation: [CI run #160](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51265647181) passed registry and shared-sequence tests, the wineserver peer-death poll probe, eventfd cancellation/socket-preservation probe, local-exit/server-death arbitration model, Android NDK r27d Bionic syntax checks, both pinned-source transformations, and all source-integration checks. The eventfd probe verifies persistent cancellation readiness and socket preservation; it does not prove that the poll thread was already blocked when the eventfd was written. The arbitration test is a model, not production lifecycle coverage. This remains source/host validation only; it is not Android device-runtime evidence.
 
 The CI workflow is
 [`.github/workflows/test-android-fsync-wait-registry.yml`](../.github/workflows/test-android-fsync-wait-registry.yml).
@@ -314,8 +314,8 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - Work only in `DeadFallen/DroidDeck-Proton-winlator`.
 - Active implementation branch: `fsync-registry-owner-recovery`.
 - PR #2: [Make Android FSYNC waiter slot recovery crash-consistent](https://github.com/DeadFallen/DroidDeck-Proton-winlator/pull/2),
-  Draft, open, unmerged. Latest code/test head validated by CI #156:
-  `dd6744ec3557cd7bb5fbd864eab2023acd6444ec` (later commits update documentation only).
+  Draft, open, unmerged. Latest code/test head validated by CI #160:
+  `78fba4698b9b8cced8fb16c9322f63844c0388b7` (subsequent commits update documentation only).
 - PR #1: [Add concurrent FSYNC waiter registry stress tests](https://github.com/DeadFallen/DroidDeck-Proton-winlator/pull/1),
   open and unmerged. Do not merge either PR without explicit user approval.
 - Do not trigger a Proton runtime build, WCP packaging, APK build, or install an
