@@ -96,6 +96,34 @@ exit paths, signal delivery, descriptor reuse, monitor join, or Bionic behavior.
    behavior. Any device experiment requires explicit approval for a runtime build and
    controlled test.
 
+## Poll observation policy model
+
+A small pure classifier has been added in `android-fsync-poll-policy.h`, with a
+table-driven test in `tests/test-android-fsync-poll-policy.c`. It records the
+candidate interpretation without introducing a Wine monitor:
+
+| Observation | Classification | Required handling |
+|---|---|---|
+| `poll()` returns `-1/EINTR` | Retry | Re-check lifecycle/cancellation before polling again |
+| `poll()` returns another error | Syscall failure | Do not spin or claim server death |
+| `poll()` returns zero | Unexpected timeout | The proposed monitor uses no periodic timeout |
+| Cancellation eventfd has `POLLIN` | Local cancellation readiness | Consult lifecycle arbitration; do not infer winner from readiness alone |
+| Socket has `POLLHUP` | Peer-HUP evidence | Attempt ACTIVE-to-SERVER_DEAD arbitration |
+| Socket has `POLLERR` | Ambiguous socket error | Never treat as confirmed peer death |
+| Socket has `POLLNVAL` | Invalid local descriptor | Treat as local lifecycle/FD bug, not server death |
+| Cancellation fd has `POLLERR`, `POLLHUP`, or `POLLNVAL` | Cancellation channel failure | Fail the monitor protocol explicitly |
+| Cancellation and socket HUP are both ready | Both observations | Preserve both; atomic lifecycle state decides the winner |
+
+The classifier intentionally reports simultaneous cancellation and HUP as two
+observations. Readiness ordering is not lifecycle ownership. It also treats socket
+readability as unexpected because the proposed socket poll requests no ordinary
+data events.
+
+This is a policy model, not production behavior. It does not call `poll()`, retry
+syscalls, perform a compare-and-swap, wake waiters, or terminate a process. The
+table-driven host test and Bionic syntax check are being added to CI; a passing test
+will validate only this classification matrix.
+
 ## Current evidence
 
 - CI #162 passed registry/sequence tests, peer-death poll probe, eventfd pre-signal
@@ -110,6 +138,7 @@ exit paths, signal delivery, descriptor reuse, monitor join, or Bionic behavior.
   across concurrent races. It is not production Wine lifecycle coverage.
 - NDK checks are syntax-only. They do not compile/link the complete Wine runtime or
   validate execution on Android.
+- The poll observation policy classifier and table-driven test are present in the current branch; CI validation for this addition is pending.
 - No production monitor, Wine/Bionic upstream change, full Proton/Wine runtime build,
   WCP package, APK, or device installation has been made for this work.
 
