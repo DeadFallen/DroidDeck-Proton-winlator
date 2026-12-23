@@ -62,6 +62,13 @@ jobs:
             tests/test-android-fsync-exit-arbitration.c -o "$RUNNER_TEMP/fsync-exit-arbitration"
           timeout 30s "$RUNNER_TEMP/fsync-exit-arbitration"
 
+      - name: Run FSYNC monitor poll policy matrix
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I. \
+            tests/test-android-fsync-poll-policy.c -o "$RUNNER_TEMP/fsync-poll-policy"
+          "$RUNNER_TEMP/fsync-poll-policy"
+
       - name: Install Android NDK r27d for Bionic syntax checks
         run: |
           set -euo pipefail
