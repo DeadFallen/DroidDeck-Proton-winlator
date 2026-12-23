@@ -20,10 +20,12 @@
  * polls with events=0, so ordinary queued data is not consumed and POLLIN is
  * not requested. POLLHUP must still report that the peer is gone.
  *
- * Also model local process shutdown: another thread calls shutdown() on the
- * monitored endpoint while poll(events=0) is blocked. This checks a possible
- * cancellation mechanism for a future monitor without relying on close(fd)
- * from another thread to interrupt poll().
+ * Also probe local shutdown readiness: another thread calls shutdown() on
+ * the monitored endpoint after the poll worker publishes a pre-poll start
+ * flag. The flag does not prove that the worker has entered the kernel poll
+ * wait, so this is not a deterministic blocked-poll wake test. It checks the
+ * resulting level-triggered HUP readiness without relying on close(fd) from
+ * another thread to interrupt poll().
  *
  * These are host-kernel probes, not proof of Android device runtime behavior
  * or a complete wineserver recovery implementation.
@@ -304,6 +306,6 @@ int main(void)
     if (test_peer_death()) return 1;
     if (test_local_shutdown()) return 1;
     if (test_eventfd_cancellation()) return 1;
-    puts("PASS: peer HUP, local shutdown wakeup, and eventfd monitor cancellation");
+    puts("PASS: peer HUP, local shutdown readiness, and eventfd cancellation readiness");
     return 0;
 }
