@@ -95,7 +95,7 @@ jobs:
               -std=c11 -Wall -Wextra -Werror -pthread -fsyntax-only "$source"
           done
           "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
-            -std=c11 -Wall -Wextra -Werror -fsyntax-only tests/test-android-fsync-poll-policy.c
+            -std=c11 -Wall -Wextra -Werror -I. -fsyntax-only tests/test-android-fsync-poll-policy.c
 
       - name: Fetch pinned Wine source and apply Android FSYNC patch
         run: |
