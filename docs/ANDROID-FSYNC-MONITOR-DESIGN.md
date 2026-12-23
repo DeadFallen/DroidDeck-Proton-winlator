@@ -140,7 +140,7 @@ will validate only this classification matrix.
   across concurrent races. It is not production Wine lifecycle coverage.
 - NDK checks are syntax-only. They do not compile/link the complete Wine runtime or
   validate execution on Android.
-- The poll observation policy classifier and table-driven test are present in the current branch; CI validation for this addition is pending.
+- CI #168 passed the poll observation policy matrix, Android NDK r27d Bionic syntax check, all registry/sequence and lifecycle-model tests, pinned Wine patch application, and complete source-integration validation. This is host/source validation only.
 - No production monitor, Wine/Bionic upstream change, full Proton/Wine runtime build,
   WCP package, APK, or device installation has been made for this work.
 
