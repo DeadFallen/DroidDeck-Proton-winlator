@@ -510,7 +510,7 @@ A separate model test was added at
 `tests/test-android-fsync-exit-arbitration.c`. It models two competing claims on
 an initially ACTIVE lifecycle: normal local exit and remote wineserver death. Each
 uses an atomic compare-exchange from ACTIVE to its terminal state. The test checks
-both ordered cases and 10,000 concurrent races, requiring exactly one winner. CI
+both ordered cases and 1,000 concurrent races, requiring exactly one winner. CI
 runs it on the host and performs an Android NDK r27d Bionic syntax-only check.
 
 This is deliberately a state-machine model, not production Wine code. It establishes
@@ -549,3 +549,16 @@ APK, or device install was performed.
 - A candidate local-shutdown sequence is: atomically claim LOCAL_EXIT, call `shutdown(fd_socket, SHUT_RDWR)` to wake the poll monitor, then close the socket. The monitor may claim SERVER_DEAD only from ACTIVE. If the monitor wins, its termination path must not be re-entered through the local `abort_process()` path. The current two-state host model does not yet test these complete Wine paths.
 - The local-shutdown probe establishes host-kernel behavior only. Bionic syntax checks do not execute the probe on Android. No production monitor or Wine source patch was added; no Proton runtime build, WCP, APK, or device install was performed.
 - Remaining blockers before a production monitor: enumerate/validate every process-wide `_exit` and direct-exit path after monitor startup; prove the atomic arbitration and atexit ordering on Bionic; define monitor startup failure behavior while FSYNC is active; handle `POLLERR`/unexpected poll failures without spinning or misclassifying peer death; and quantify the native-thread stack/resource cost. Do not implement the monitor until these are resolved.
+
+
+### Android Bionic exit-handler ordering (read-only source audit, 2026-12-23)
+
+The Android 16 AOSP Bionic source was checked read-only at `aosp-mirror/platform_bionic`, ref `android16-release`:
+
+- `libc/bionic/exit.cpp`: `exit(status)` takes the recursive exit mutex, runs `__cxa_thread_finalize()`, then `__cxa_finalize(nullptr)`, and finally calls `_exit(status)`.
+- `libc/bionic/atexit.cpp`: `__cxa_finalize(nullptr)` walks registered handlers in reverse registration order (LIFO), releases its internal lock around each callback, and flushes stdio after callbacks.
+- Therefore an atexit-registered monitor-cancellation callback would run before handlers registered earlier, including the existing EAC PID cleanup handler if monitor registration occurs later. It would still run only after C++ thread finalizers have started, so it is not an immediate marker at the instant an arbitrary caller enters `exit()`.
+- `pthread_create()` in the same Bionic source allocates the requested stack mapping, blocks the new thread on a startup handshake, and returns an error if thread initialization fails after clone by replacing the start routine with a no-op before releasing the handshake. A monitor must treat any nonzero return as startup failure and must not assume its callback is running.
+- The Bionic public header sets `PTHREAD_STACK_MIN` to 16 KiB for LP64. A poll-only monitor could request a larger bounded stack (for example 64 KiB) rather than accepting the default stack reservation, but this needs a target-device resource check.
+
+These findings make an atexit hook plausible for ordinary libc `exit()`, but do not by themselves establish complete local-exit arbitration. The production design still needs explicit early state publication in Wine's `process_exit_wrapper()` and `abort_process()`, plus a documented policy for direct `exit()` calls and unexpected poll errors. No Bionic or Wine upstream files were modified.
