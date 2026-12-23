@@ -113,7 +113,6 @@ static int run_race(void)
 static int run_ordered_cases(void)
 {
     struct race race;
-    pthread_t thread;
     int expected;
 
     init_race(&race);
@@ -137,8 +136,6 @@ static int run_ordered_cases(void)
     if (atomic_compare_exchange_strong(&race.state, &expected, LIFECYCLE_LOCAL_EXIT) ||
         check_outcome(&race))
         return 1;
-
-    (void)thread;
     return 0;
 }
 
