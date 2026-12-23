@@ -303,8 +303,8 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - Work only in `DeadFallen/DroidDeck-Proton-winlator`.
 - Active implementation branch: `fsync-registry-owner-recovery`.
 - PR #2: [Make Android FSYNC waiter slot recovery crash-consistent](https://github.com/DeadFallen/DroidDeck-Proton-winlator/pull/2),
-  Draft, open, unmerged. Current head:
-  `0bce56aa0bdc463cc28d27e8a2b8f6f3cce8911e`.
+  Draft, open, unmerged. Latest code/test head validated by CI #156:
+  `dd6744ec3557cd7bb5fbd864eab2023acd6444ec` (later commits update documentation only).
 - PR #1: [Add concurrent FSYNC waiter registry stress tests](https://github.com/DeadFallen/DroidDeck-Proton-winlator/pull/1),
   open and unmerged. Do not merge either PR without explicit user approval.
 - Do not trigger a Proton runtime build, WCP packaging, APK build, or install an
