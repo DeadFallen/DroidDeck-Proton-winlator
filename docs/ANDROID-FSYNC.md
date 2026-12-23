@@ -180,11 +180,11 @@ Keep these validation levels separate:
 
 | Level | What it establishes | Current status |
 |---|---|---|
-| Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run #156 passed |
-| Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI run #156 passed the complete source workflow; dedicated rollback coverage also passed in prior runs |
-| Patch application | Both transformations match and modify the pinned Wine source | CI run #156 passed |
-| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run #156 passed all integration checks |
-| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run #156 passed; syntax-only, no link |
+| Registry unit/stress tests | Slot allocation, wake matching, primary/fallback recovery, concurrent reapers, sparse summaries, and deterministic notifier races | CI run #160 passed |
+| Wait-all rollback tests | Regression model and source wiring for rollback wakes | CI run #160 passed the complete source workflow; dedicated rollback coverage also passed in prior runs |
+| Patch application | Both transformations match and modify the pinned Wine source | CI run #160 passed |
+| Full integration checks | Client/server wiring, notifier paths, extracted helper harness, and shared-memory initialization/cleanup ordering | CI run #160 passed all integration checks |
+| Android Bionic syntax check | FSYNC test translation units parsed by NDK r27d for `aarch64-linux-android35`, with warnings treated as errors | CI run #160 passed; syntax-only, no link |
 | Full Android ARM64 Wine compile | Complete Wine/ntdll/wineserver compilation, ABI and link behavior in the target build | Not yet established |
 | Winlator device runtime | Correctness under real wineserver/ntdll processes and real wait workloads | Not yet validated for this registry revision |
 | Performance vs ESYNC | Repeatable A/B measurements on the same device and workload | Not measured; no speed claim is made |
@@ -194,6 +194,17 @@ A previous device log from a different FSYNC revision reported
 `fsync: up and running.`. Those lines prove capability probing and backend startup only;
 they do not validate this selective registry revision, correctness under load, or
 performance.
+
+
+
+## Lifecycle monitor design gate
+
+The candidate `fd_socket` plus dedicated eventfd cancellation design and its unresolved
+requirements are documented separately in [ANDROID-FSYNC-MONITOR-DESIGN.md](ANDROID-FSYNC-MONITOR-DESIGN.md).
+No production monitor has been implemented. CI #160 validates only host probes, a lifecycle
+arbitration model, Bionic syntax, pinned patch application, and source integration. Complete
+exit-path coverage, fail-closed startup, poll-error handling, descriptor/join ordering, a
+proven process-wide termination path, and device resource/runtime validation remain blockers.
 
 ## Device test plan (after source and Android build gates pass)
 
@@ -351,7 +362,7 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 
 ### Latest confirmed validation
 
-- CI #156 passed: [run 51257736246](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51257736246). It adds the local-shutdown poll cancellation probe and reruns the complete source-level validation workflow.
+- CI #160 passed: [run 51265647181](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51265647181). It validates the eventfd cancellation/socket-preservation probe, strengthened arbitration model, Bionic syntax, pinned Wine patch application, and complete source integration.
 - CI #155 passed: [run 51141658690](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51141658690). It validates the exit-arbitration model, Bionic syntax checks, pinned Wine patch application, and source integration.
 - CI #148 passed: [run 51097590173](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51097590173). It adds and validates the saturated fallback-table regression: registration exhaustion sets sticky overflow and the extracted Wine helper still receives a broad sequence wake.
 - CI #147 passed: [run 51096449680](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51096449680).
@@ -362,13 +373,14 @@ boundary. It supersedes older "latest CI" references above where they conflict.
   [run 51095326264](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51095326264).
 - CI #142 remains the evidence for the strengthened same-bucket stale-notifier/slot-reuse
   regression: [run 51088660726](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51088660726).
-- CI #156 is the latest confirmed complete source-level validation:
-  [run 51257736246](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51257736246).
-  It includes the local-shutdown poll wakeup probe, host registry/sequence/arbitration tests,
-  Android NDK r27d Bionic syntax checks, pinned Wine 11.19 patch application, and complete
-  source-integration validation. It does not establish full Wine compilation/linking,
-  Android device runtime correctness, wineserver crash recovery for already-blocked clients,
-  or performance versus ESYNC.
+- CI #160 is the latest confirmed complete source-level validation:
+  [run 51265647181](https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51265647181).
+  It includes host registry/sequence tests, peer-death POLLHUP, eventfd cancellation and
+  socket-preservation checks, the local-exit/server-death arbitration model, Android NDK r27d
+  Bionic syntax checks, pinned Wine 11.19 patch application, and complete source integration.
+  The eventfd probe does not prove the poll thread was already blocked; the arbitration test
+  remains a model. This run does not establish full Wine compilation/linking, Android device
+  runtime correctness, abnormal wineserver-death recovery, or performance versus ESYNC.
 - Earlier successful runs remain useful historical evidence, especially #120 (bitmap
   publication races), #123 (actual extracted sequence-fallback helper lost-wake races),
   #126 (object-key reference lifetime), #128 (concurrent reapers), and #129
