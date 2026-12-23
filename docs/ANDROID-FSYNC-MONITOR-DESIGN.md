@@ -34,11 +34,11 @@ mechanism.
   happens before the monitor enters `poll()` is therefore not lost.
 - Do not use periodic timeout polling. It adds wakeups without solving a new problem.
 
-The host probe in CI #160 verifies that eventfd cancellation readiness is observed and
-that the socket remains usable afterward. It does **not** prove that the poll thread was
-already blocked when the eventfd write occurred. The existing `started` handshake is
-before the `poll()` syscall and is not a deterministic kernel-entry barrier. The probe
-must not be described as a deterministic blocked-poll wake test.
+The host probe in CI #162 writes to eventfd **before creating the poll worker**, then
+verifies that the worker observes the already-pending readiness. This deterministically
+tests the pre-poll ordering and persistent eventfd readiness. It does **not** prove that
+a thread already blocked inside `poll()` was awakened by the write. It also does not
+prove Android Bionic or target-kernel behavior.
 
 ## Lifecycle arbitration candidate
 
@@ -98,14 +98,14 @@ exit paths, signal delivery, descriptor reuse, monitor join, or Bionic behavior.
 
 ## Current evidence
 
-- CI #160 passed registry/sequence tests, peer-death poll probe, eventfd cancellation
-  probe, arbitration model, Android NDK r27d Bionic syntax checks, pinned Wine patch
-  application, and complete source-integration checks:
-  https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51265647181
+- CI #162 passed registry/sequence tests, peer-death poll probe, eventfd pre-signal
+  cancellation probe, arbitration model, Android NDK r27d Bionic syntax checks, pinned
+  Wine patch application, and complete source-integration checks:
+  https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51281702892
 - The peer-death probe is host-kernel evidence for `POLLHUP` after peer exit.
-- The eventfd probe establishes persistent cancellation readiness and confirms that
-  eventfd use does not mutate socket state. It is not a deterministic proof that a
-  thread already blocked inside `poll()` was awakened.
+- The eventfd probe establishes persistent cancellation readiness when the signal is
+  written before the poll worker is created. It does not prove wakeup of an already
+  blocked poll thread or target Android behavior.
 - The arbitration model verifies one winner and one corresponding modeled side effect
   across concurrent races. It is not production Wine lifecycle coverage.
 - NDK checks are syntax-only. They do not compile/link the complete Wine runtime or
