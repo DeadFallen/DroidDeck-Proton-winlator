@@ -2,6 +2,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -15,8 +18,13 @@
  * polls with events=0, so ordinary queued data is not consumed and POLLIN is
  * not requested. POLLHUP must still report that the peer is gone.
  *
- * This is a host-kernel regression probe, not proof of Android device runtime
- * behavior or a complete wineserver recovery implementation.
+ * Also model local process shutdown: another thread calls shutdown() on the
+ * monitored endpoint while poll(events=0) is blocked. This checks a possible
+ * cancellation mechanism for a future monitor without relying on close(fd)
+ * from another thread to interrupt poll().
+ *
+ * These are host-kernel probes, not proof of Android device runtime behavior
+ * or a complete wineserver recovery implementation.
  */
 static int send_fd_then_exit(int sock)
 {
@@ -52,7 +60,7 @@ static int send_fd_then_exit(int sock)
     return 0;
 }
 
-int main(void)
+static int test_peer_death(void)
 {
     int sockets[2], status;
     pid_t pid;
@@ -89,7 +97,7 @@ int main(void)
     ret = poll(&pfd, 1, 3000);
     if (ret <= 0)
     {
-        fprintf(stderr, "poll returned %d (errno=%d)\n", ret, errno);
+        fprintf(stderr, "peer-death poll returned %d (errno=%d)\n", ret, errno);
         kill(pid, SIGKILL);
         waitpid(pid, NULL, 0);
         close(sockets[0]);
@@ -97,7 +105,7 @@ int main(void)
     }
     if (!(pfd.revents & POLLHUP))
     {
-        fprintf(stderr, "expected POLLHUP, got revents=0x%x\n", pfd.revents);
+        fprintf(stderr, "peer-death expected POLLHUP, got revents=0x%x\n", pfd.revents);
         waitpid(pid, NULL, 0);
         close(sockets[0]);
         return 1;
@@ -111,6 +119,83 @@ int main(void)
     }
 
     close(sockets[0]);
-    puts("PASS: poll(events=0) observes POLLHUP after peer exit with queued SCM_RIGHTS");
+    return 0;
+}
+
+struct local_poll_state
+{
+    int fd;
+    atomic_int started;
+    int result;
+    int error;
+    short revents;
+};
+
+static void *poll_local_endpoint(void *opaque)
+{
+    struct local_poll_state *state = opaque;
+    struct pollfd pfd = { .fd = state->fd, .events = 0, .revents = 0 };
+
+    atomic_store_explicit(&state->started, 1, memory_order_release);
+    state->result = poll(&pfd, 1, 3000);
+    state->error = errno;
+    state->revents = pfd.revents;
+    return NULL;
+}
+
+static int test_local_shutdown(void)
+{
+    int sockets[2];
+    pthread_t thread;
+    struct local_poll_state state;
+    int err;
+
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) < 0)
+    {
+        perror("local shutdown socketpair");
+        return 1;
+    }
+
+    memset(&state, 0, sizeof(state));
+    state.fd = sockets[0];
+    atomic_init(&state.started, 0);
+    err = pthread_create(&thread, NULL, poll_local_endpoint, &state);
+    if (err)
+    {
+        fprintf(stderr, "pthread_create failed: %d\n", err);
+        close(sockets[0]);
+        close(sockets[1]);
+        return 1;
+    }
+
+    while (!atomic_load_explicit(&state.started, memory_order_acquire)) sched_yield();
+
+    if (shutdown(sockets[0], SHUT_RDWR) < 0)
+    {
+        perror("local shutdown");
+        pthread_join(thread, NULL);
+        close(sockets[0]);
+        close(sockets[1]);
+        return 1;
+    }
+
+    pthread_join(thread, NULL);
+    close(sockets[0]);
+    close(sockets[1]);
+
+    if (state.result <= 0 || !(state.revents & POLLHUP))
+    {
+        fprintf(stderr, "local shutdown poll returned %d (errno=%d, revents=0x%x)\n",
+                state.result, state.error, state.revents);
+        return 1;
+    }
+    return 0;
+}
+
+int main(void)
+{
+    if (test_peer_death()) return 1;
+    if (test_local_shutdown()) return 1;
+    puts("PASS: poll(events=0) observes POLLHUP after peer death and local shutdown");
     return 0;
 }
