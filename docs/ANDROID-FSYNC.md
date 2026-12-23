@@ -470,7 +470,7 @@ boundary. It supersedes older "latest CI" references above where they conflict.
 - The next source audit remains focused on allocator/reaper scan cost and lifecycle behavior. Do not optimize the linear scans speculatively; retain the syscall-free notifier hot path and correctness-first fallback behavior.
 
 
-- CI run #152 passed the production fast-path change for sticky fallback overflow: `wine_fsync_waitv_fallback_register()` now checks the sticky overflow flag before obtaining PID/TID or scanning/claiming fallback slots. Once overflow is set, new unkeyed waits immediately use the broad sequence fallback; this avoids repeated 1024-slot allocation scans and dead-owner `tgkill` probes in a state where selective fallback registration cannot improve notification coverage. A deterministic test fills the fallback table, sets overflow, then attempts another registration with a hook that would terminate the worker if a reclamation sweep were reached; it verifies immediate fallback, continued broad-notification activation, and no mutation of existing owner entries. CI #151 passed host registry/sequence tests, Android NDK r27d Bionic syntax checks, pinned Wine 11.19 patch application, and complete source-integration validation: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51099013903.
+- CI run #151 passed the production fast-path change for sticky fallback overflow: `wine_fsync_waitv_fallback_register()` now checks the sticky overflow flag before obtaining PID/TID or scanning/claiming fallback slots. Once overflow is set, new unkeyed waits immediately use the broad sequence fallback; this avoids repeated 1024-slot allocation scans and dead-owner `tgkill` probes in a state where selective fallback registration cannot improve notification coverage. A deterministic test fills the fallback table, sets overflow, then attempts another registration with a hook that would terminate the worker if a reclamation sweep were reached; it verifies immediate fallback, continued broad-notification activation, and no mutation of existing owner entries. CI #151 passed host registry/sequence tests, Android NDK r27d Bionic syntax checks, pinned Wine 11.19 patch application, and complete source-integration validation: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51099013903.
 - The change is limited to the fallback registration fast path and a regression test. Shared registry layout/version remain unchanged (`WINE_FSYNC_WAITV_VERSION=3`). It does not eliminate the race where a registration that read overflow=0 just before another thread sets it may still complete; that is safe because broad sequence notifications are active once overflow is published.
 - Primary-table reclamation remains allocation-pressure-only and scans owner fields across all 1024 slots because owner-first publication intentionally permits a claimed owner before the used bitmap is published. Do not replace this with a used-bitmap-only sweep: that would miss a thread dying in the owner-claimed/pre-publication window. Further optimization requires a separate correctness-preserving design and measured pressure evidence.
 
@@ -527,3 +527,14 @@ on the target kernel, settle a race-safe process-exit arbitration design, quanti
 the native-thread/stack cost per Wine process, and add deterministic tests for
 normal local shutdown versus remote peer death. No Proton runtime build, WCP,
 APK, or device install was performed.
+
+
+## Exit-arbitration model validation (CI #155, 2026-12-22)
+
+- CI #155 passed on head `81ae4cc2a0a017dabfd621939944dd21dad38e7d`: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51141658690.
+- The run completed the selective waiter registry tests, shared-sequence baseline tests, wineserver peer-death poll probe, and local-exit/server-death arbitration model.
+- Android NDK r27d installation and Bionic syntax checks completed successfully for the registry header, owner-recovery, wait-all rollback, peer-death poll, and exit-arbitration test translation units.
+- The pinned Wine 11.19 transformations applied cleanly and the full source-integration harness passed.
+- This validates the current source/test workflow only. It does not validate a production monitor, full Wine runtime compilation/linking, Android device behavior, wineserver crash recovery for already-connected clients, or performance.
+- No Proton runtime build, WCP packaging, APK build, or device installation was performed.
+- The two-way arbitration test remains a model. The next work is still a source-level audit of every process-wide termination path and a cancellation design for any future monitor; no production monitor should be added until those lifecycle interactions are proven.
