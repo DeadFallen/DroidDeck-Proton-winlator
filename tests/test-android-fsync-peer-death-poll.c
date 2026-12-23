@@ -33,19 +33,23 @@ static int send_fd_then_exit(int sock)
     struct msghdr msg;
     struct iovec iov;
     char byte = 'x';
-    char control[CMSG_SPACE(sizeof(int))];
+    union
+    {
+        struct cmsghdr alignment;
+        char bytes[CMSG_SPACE(sizeof(int))];
+    } control;
     struct cmsghdr *cmsg;
     int fd = open("/dev/null", O_RDONLY);
 
     if (fd < 0) return 1;
     memset(&msg, 0, sizeof(msg));
-    memset(control, 0, sizeof(control));
+    memset(&control, 0, sizeof(control));
     iov.iov_base = &byte;
     iov.iov_len = sizeof(byte);
     msg.msg_iov = &iov;
     msg.msg_iovlen = 1;
-    msg.msg_control = control;
-    msg.msg_controllen = sizeof(control);
+    msg.msg_control = control.bytes;
+    msg.msg_controllen = sizeof(control.bytes);
     cmsg = CMSG_FIRSTHDR(&msg);
     cmsg->cmsg_level = SOL_SOCKET;
     cmsg->cmsg_type = SCM_RIGHTS;
