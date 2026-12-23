@@ -88,13 +88,14 @@ jobs:
             tests/test-android-fsync-wait-registry-owner-recovery.c \
             tests/test-android-fsync-wait-all-rollback.c \
             tests/test-android-fsync-peer-death-poll.c \
-            tests/test-android-fsync-exit-arbitration.c \\
-            tests/test-android-fsync-poll-policy.c
+            tests/test-android-fsync-exit-arbitration.c
           do
             echo "Bionic syntax check: $source"
             "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
               -std=c11 -Wall -Wextra -Werror -pthread -fsyntax-only "$source"
           done
+          "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
+            -std=c11 -Wall -Wextra -Werror -fsyntax-only tests/test-android-fsync-poll-policy.c
 
       - name: Fetch pinned Wine source and apply Android FSYNC patch
         run: |
