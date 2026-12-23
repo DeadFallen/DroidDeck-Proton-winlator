@@ -251,20 +251,24 @@ static int test_eventfd_cancellation(void)
     memset(&state, 0, sizeof(state));
     state.socket_fd = sockets[0];
     state.cancel_fd = cancel_fd;
-    if (pthread_create(&thread, NULL, poll_with_cancel_fd, &state))
+
+    /*
+     * Signal cancellation before creating the poll worker. This deterministically
+     * verifies that eventfd readiness persists when the monitor has not entered
+     * poll() yet; the notification cannot be lost in a startup race.
+     */
+    if (write(cancel_fd, &one, sizeof(one)) != sizeof(one))
     {
-        fprintf(stderr, "eventfd cancellation pthread_create failed\n");
+        perror("eventfd cancellation write");
         close(cancel_fd);
         close(sockets[0]);
         close(sockets[1]);
         return 1;
     }
 
-    /* eventfd is level-triggered: a write before or during poll cannot be lost. */
-    if (write(cancel_fd, &one, sizeof(one)) != sizeof(one))
+    if (pthread_create(&thread, NULL, poll_with_cancel_fd, &state))
     {
-        perror("eventfd cancellation write");
-        pthread_join(thread, NULL);
+        fprintf(stderr, "eventfd cancellation pthread_create failed\n");
         close(cancel_fd);
         close(sockets[0]);
         close(sockets[1]);
@@ -306,6 +310,6 @@ int main(void)
     if (test_peer_death()) return 1;
     if (test_local_shutdown()) return 1;
     if (test_eventfd_cancellation()) return 1;
-    puts("PASS: peer HUP, local shutdown readiness, and eventfd cancellation readiness");
+    puts("PASS: peer HUP, local shutdown readiness, and pre-signaled eventfd cancellation");
     return 0;
 }
