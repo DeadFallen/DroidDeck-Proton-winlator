@@ -41,13 +41,18 @@ static inline uint32_t android_fsync_poll_classify(int result, int error,
     if (!result)
         return ANDROID_FSYNC_POLL_TIMEOUT;
 
-    if (cancel_revents & POLLIN) observed |= ANDROID_FSYNC_POLL_CANCEL_READY;
     if (cancel_revents & (POLLHUP | POLLERR | POLLNVAL))
         observed |= ANDROID_FSYNC_POLL_CANCEL_FD_ERROR;
+    else if (cancel_revents & POLLIN)
+        observed |= ANDROID_FSYNC_POLL_CANCEL_READY;
 
-    if (socket_revents & POLLHUP) observed |= ANDROID_FSYNC_POLL_PEER_HUP;
-    if (socket_revents & POLLERR) observed |= ANDROID_FSYNC_POLL_SOCKET_ERROR;
-    if (socket_revents & POLLNVAL) observed |= ANDROID_FSYNC_POLL_SOCKET_INVALID;
+    if (socket_revents & POLLNVAL)
+        observed |= ANDROID_FSYNC_POLL_SOCKET_INVALID;
+    else
+    {
+        if (socket_revents & POLLHUP) observed |= ANDROID_FSYNC_POLL_PEER_HUP;
+        if (socket_revents & POLLERR) observed |= ANDROID_FSYNC_POLL_SOCKET_ERROR;
+    }
 
     if ((socket_revents & ~socket_known) || (cancel_revents & ~cancel_known))
         observed |= ANDROID_FSYNC_POLL_UNEXPECTED_EVENT;
