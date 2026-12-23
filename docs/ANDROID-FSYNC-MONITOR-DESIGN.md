@@ -110,12 +110,14 @@ candidate interpretation without introducing a Wine monitor:
 | Cancellation eventfd has `POLLIN` | Local cancellation readiness | Consult lifecycle arbitration; do not infer winner from readiness alone |
 | Socket has `POLLHUP` | Peer-HUP evidence | Attempt ACTIVE-to-SERVER_DEAD arbitration |
 | Socket has `POLLERR` | Ambiguous socket error | Never treat as confirmed peer death |
-| Socket has `POLLNVAL` | Invalid local descriptor | Treat as local lifecycle/FD bug, not server death |
-| Cancellation fd has `POLLERR`, `POLLHUP`, or `POLLNVAL` | Cancellation channel failure | Fail the monitor protocol explicitly |
+| Socket has `POLLNVAL` | Invalid local descriptor | Treat as local lifecycle/FD bug, not server death; suppress coincident HUP/ERR bits |
+| Cancellation fd has `POLLERR`, `POLLHUP`, or `POLLNVAL` | Cancellation channel failure | Fail the monitor protocol explicitly; suppress coincident `POLLIN` |
 | Cancellation and socket HUP are both ready | Both observations | Preserve both; atomic lifecycle state decides the winner |
 
-The classifier intentionally reports simultaneous cancellation and HUP as two
-observations. Readiness ordering is not lifecycle ownership. It also treats socket
+The classifier intentionally reports simultaneous healthy cancellation readiness and
+socket HUP as two observations. Readiness ordering is not lifecycle ownership. Invalid
+socket or cancellation descriptors suppress coincident readiness bits so a broken local
+FD cannot be mistaken for peer death or orderly cancellation. It also treats socket
 readability as unexpected because the proposed socket poll requests no ordinary
 data events.
 
