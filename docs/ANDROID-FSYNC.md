@@ -597,7 +597,7 @@ failures without changing Wine runtime code:
 - A created worker without readiness acknowledgement is treated as fail-stop; do not
   close descriptors or expose FSYNC while its lifetime is uncertain.
 - eventfd write `EINTR` is retryable; `EAGAIN` means cancellation is already pending;
-  other errors leave cancellation unproven and must not be followed by an unbounded join.
+  other errors leave cancellation unproven and must not be followed by an unbounded join. Only a full 8-byte eventfd write counts as success; a short write is a protocol failure.
 
 This is a pure host policy model, not an implementation. The workflow now includes host
 execution and Android NDK r27d Bionic syntax coverage for the new test. CI result is
