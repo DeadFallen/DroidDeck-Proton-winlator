@@ -203,7 +203,7 @@ creation, eventfd syscalls, monitor readiness, join behavior, or process termina
 - NDK checks are syntax-only. They do not compile/link the complete Wine runtime or
   validate execution on Android.
 - CI #168 passed the poll observation policy matrix, Android NDK r27d Bionic syntax check, all registry/sequence and lifecycle-model tests, pinned Wine patch application, and complete source-integration validation. This is host/source validation only.
-- The fail-closed startup/cancellation policy model is now included in the workflow; its first result is pending. A passing result will establish only that the pure decision table compiles and its cases behave as encoded.
+- CI #174 passed the fail-closed startup/cancellation policy test, all registry and sequence tests, peer-death probe, exit-arbitration model, poll-policy matrix, Android NDK r27d Bionic syntax checks (including the new startup policy test), both pinned Wine transformations, and complete source-integration validation: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51514041340. This is host/source evidence only; it does not execute the monitor on Android or prove any runtime termination path.
 - No production monitor, Wine/Bionic upstream change, full Proton/Wine runtime build,
   WCP package, APK, or device installation has been made for this work.
 
