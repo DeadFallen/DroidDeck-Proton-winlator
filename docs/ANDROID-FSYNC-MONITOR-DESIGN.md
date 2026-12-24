@@ -126,6 +126,67 @@ syscalls, perform a compare-and-swap, wake waiters, or terminate a process. The
 table-driven host test and Bionic syntax check are being added to CI; a passing test
 will validate only this classification matrix.
 
+
+## Fail-closed startup and cancellation policy model
+
+Added `android-fsync-monitor-startup.h` and
+`tests/test-android-fsync-monitor-startup.c`. This is a pure policy model; it
+does not create descriptors or threads and is not connected to Wine.
+
+The startup decision matrix is deliberately conservative:
+
+| eventfd creation | pthread creation | worker readiness acknowledgement | Model decision |
+|---|---|---|---|
+| failed | not attempted | no | Disable FSYNC before exposing the monitor-dependent path |
+| succeeded | failed | no | Disable FSYNC and close the eventfd; no monitor worker is considered live |
+| succeeded | succeeded | absent/failed | Fail-stop; do not close descriptors or enable FSYNC while worker lifetime is uncertain |
+| succeeded | succeeded | succeeded | Permit FSYNC activation |
+
+The model assumes the Bionic `pthread_create()` failure contract established in the
+read-only Android 16 source audit: a nonzero return is reported only after failed
+thread initialization has replaced the start routine with a no-op and released the
+startup handshake. This is source-level AOSP evidence, not a Redmi 14C runtime proof.
+A successful return still needs an explicit worker-entry acknowledgement before FSYNC
+is exposed. No timeout or periodic poll is proposed for that handshake.
+
+Cancellation write policy for a nonblocking eventfd carrying one 64-bit increment:
+
+- success: cancellation has been queued;
+- `EINTR`: retry the write;
+- `EAGAIN`: treat cancellation as already pending because the eventfd counter is
+  saturated and remains readable;
+- any other error: cancellation is unproven; do not perform an unbounded join or close
+  descriptors on the assumption that the monitor exited.
+
+A failure after the monitor is live cannot safely be downgraded to ESYNC: FSYNC waiters
+may already be blocked. The model therefore marks it fail-stop. It does **not** choose
+or implement the process-termination primitive; that remains a blocker until a
+Wine/Bionic path is source-proven and tested. The same applies if the monitor's
+`poll()` fails unexpectedly after activation.
+
+### Exit-path inventory status from this repository
+
+The repository contains multiple Wine shutdown-related patch artifacts, which reinforce
+that there is no single atexit-only hook to assume:
+
+- `patches/wine-hotfixes/pending/ntdll-block-apcs-until-process-exit-state-is-set.patch`
+  documents the `NtTerminateProcess()` window where other threads have been stopped
+  before the process-exit state is published.
+- `patches/wine-hotfixes/em-fixups/0041-ntdll-terminate-on-contended-srw-locks-during-process-exit.patch`
+  documents `RtlExitUserProcess()`, `NtTerminateProcess()`, and process-detach
+  callbacks as distinct points in shutdown ordering.
+- `patches/wine-hotfixes/pending/ntdll-connect-again-when-an-exiting-server-resets-the-connection.patch`
+  concerns a new connection queued against an exiting wineserver. It does not cover
+  already-connected client threads blocked on the old shared mapping.
+
+These files are patch artifacts in this repository, not a complete inventory of every
+call to `exit()`, `_exit()`, fatal signal, or thread teardown in the pinned Wine tree.
+They cannot be used as proof that a monitor hook covers every exit path. The inventory
+therefore remains **incomplete**, and production monitor work remains blocked.
+
+The new host test covers only the policy table above. It does not validate Bionic thread
+creation, eventfd syscalls, monitor readiness, join behavior, or process termination.
+
 ## Current evidence
 
 - CI #162 passed registry/sequence tests, peer-death poll probe, eventfd pre-signal
@@ -141,6 +202,7 @@ will validate only this classification matrix.
 - NDK checks are syntax-only. They do not compile/link the complete Wine runtime or
   validate execution on Android.
 - CI #168 passed the poll observation policy matrix, Android NDK r27d Bionic syntax check, all registry/sequence and lifecycle-model tests, pinned Wine patch application, and complete source-integration validation. This is host/source validation only.
+- The fail-closed startup/cancellation policy model is now included in the workflow; its first result is pending. A passing result will establish only that the pure decision table compiles and its cases behave as encoded.
 - No production monitor, Wine/Bionic upstream change, full Proton/Wine runtime build,
   WCP package, APK, or device installation has been made for this work.
 
