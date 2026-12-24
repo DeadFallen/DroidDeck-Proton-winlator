@@ -1,6 +1,8 @@
 #ifndef ANDROID_FSYNC_MONITOR_STARTUP_H
 #define ANDROID_FSYNC_MONITOR_STARTUP_H
 
+#include <errno.h>
+
 /*
  * Design-only fail-closed policy for the proposed FSYNC lifecycle monitor.
  * This header is not wired into Wine and performs no resource operations.
