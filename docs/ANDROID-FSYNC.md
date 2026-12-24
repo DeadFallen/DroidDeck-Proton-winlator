@@ -582,3 +582,25 @@ The Android 16 AOSP Bionic source was checked read-only at `aosp-mirror/platform
 - The Bionic public header sets `PTHREAD_STACK_MIN` to 16 KiB for LP64. A poll-only monitor could request a larger bounded stack (for example 64 KiB) rather than accepting the default stack reservation, but this needs a target-device resource check.
 
 These findings make an atexit hook plausible for ordinary libc `exit()`, but do not by themselves establish complete local-exit arbitration. The production design still needs explicit early state publication in Wine's `process_exit_wrapper()` and `abort_process()`, plus a documented policy for direct `exit()` calls and unexpected poll errors. No Bionic or Wine upstream files were modified.
+
+### FSYNC monitor fail-closed policy model (2026-12-24)
+
+Added `android-fsync-monitor-startup.h` and
+`tests/test-android-fsync-monitor-startup.c` to model startup and cancellation
+failures without changing Wine runtime code:
+
+- FSYNC activation is permitted only after eventfd creation, pthread creation, and
+  worker-entry acknowledgement all succeed.
+- eventfd creation failure disables FSYNC before monitor-dependent waits are exposed.
+- pthread creation failure disables FSYNC and permits closing the eventfd after the
+  failed Bionic creation path has returned.
+- A created worker without readiness acknowledgement is treated as fail-stop; do not
+  close descriptors or expose FSYNC while its lifetime is uncertain.
+- eventfd write `EINTR` is retryable; `EAGAIN` means cancellation is already pending;
+  other errors leave cancellation unproven and must not be followed by an unbounded join.
+
+This is a pure host policy model, not an implementation. The workflow now includes host
+execution and Android NDK r27d Bionic syntax coverage for the new test. CI result is
+pending at the time of this documentation update. The exit-path inventory remains
+incomplete; see [the monitor design gate](ANDROID-FSYNC-MONITOR-DESIGN.md). No
+production monitor, Wine runtime patch, Proton build, WCP/APK, or device test was made.
