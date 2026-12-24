@@ -43,11 +43,12 @@ int main(void)
         check_startup(1, 1, 1, ANDROID_FSYNC_MONITOR_ENABLE_FSYNC, 0))
         return 1;
 
-    if (check_cancel(0, 0, ANDROID_FSYNC_MONITOR_CANCEL_COMPLETE) ||
+    if (check_cancel((int)sizeof(uint64_t), 0, ANDROID_FSYNC_MONITOR_CANCEL_COMPLETE) ||
         check_cancel(-1, EINTR, ANDROID_FSYNC_MONITOR_CANCEL_RETRY) ||
         check_cancel(-1, EAGAIN, ANDROID_FSYNC_MONITOR_CANCEL_ALREADY_PENDING) ||
         check_cancel(-1, EBADF, ANDROID_FSYNC_MONITOR_CANCEL_FAIL_STOP) ||
-        check_cancel(-1, EINVAL, ANDROID_FSYNC_MONITOR_CANCEL_FAIL_STOP))
+        check_cancel(-1, EINVAL, ANDROID_FSYNC_MONITOR_CANCEL_FAIL_STOP) ||
+        check_cancel(4, 0, ANDROID_FSYNC_MONITOR_CANCEL_FAIL_STOP))
         return 1;
 
     puts("PASS: monitor startup is fail-closed and cancellation errors cannot be ignored");
