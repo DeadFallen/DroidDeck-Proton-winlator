@@ -96,7 +96,7 @@ jobs:
             tests/test-android-fsync-wait-registry-owner-recovery.c \
             tests/test-android-fsync-wait-all-rollback.c \
             tests/test-android-fsync-peer-death-poll.c \
-            tests/test-android-fsync-exit-arbitration.c \\
+            tests/test-android-fsync-exit-arbitration.c \
             tests/test-android-fsync-monitor-startup.c
           do
             echo "Bionic syntax check: $source"
