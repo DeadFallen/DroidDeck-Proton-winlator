@@ -92,7 +92,7 @@ jobs:
           do
             echo "Bionic syntax check: $source"
             "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
-              -std=c11 -Wall -Wextra -Werror -pthread -fsyntax-only "$source"
+              -std=c11 -Wall -Wextra -Werror -pthread -I. -fsyntax-only "$source"
           done
           "$CLANG" --target=aarch64-linux-android35 --sysroot="$SYSROOT" \
             -std=c11 -Wall -Wextra -Werror -I. -fsyntax-only tests/test-android-fsync-poll-policy.c
