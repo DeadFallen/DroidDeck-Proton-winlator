@@ -2,6 +2,7 @@
 #define ANDROID_FSYNC_MONITOR_STARTUP_H
 
 #include <errno.h>
+#include <stdint.h>
 
 /*
  * Design-only fail-closed policy for the proposed FSYNC lifecycle monitor.
@@ -69,8 +70,10 @@ enum android_fsync_monitor_cancel_action
 static inline enum android_fsync_monitor_cancel_action
 android_fsync_monitor_cancel_classify(int write_result, int error)
 {
-    if (write_result == 0)
+    if (write_result == (int)sizeof(uint64_t))
         return ANDROID_FSYNC_MONITOR_CANCEL_COMPLETE;
+    if (write_result >= 0)
+        return ANDROID_FSYNC_MONITOR_CANCEL_FAIL_STOP;
     if (error == EINTR)
         return ANDROID_FSYNC_MONITOR_CANCEL_RETRY;
     if (error == EAGAIN)
