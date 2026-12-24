@@ -600,7 +600,6 @@ failures without changing Wine runtime code:
   other errors leave cancellation unproven and must not be followed by an unbounded join. Only a full 8-byte eventfd write counts as success; a short write is a protocol failure.
 
 This is a pure host policy model, not an implementation. The workflow now includes host
-execution and Android NDK r27d Bionic syntax coverage for the new test. CI result is
-pending at the time of this documentation update. The exit-path inventory remains
+execution and Android NDK r27d Bionic syntax coverage for the new test. CI #174 passed the host policy test, Android NDK r27d Bionic syntax check, all existing registry/sequence and lifecycle tests, pinned Wine patch application, and complete source-integration checks: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51514041340. This remains source/host validation only. The exit-path inventory remains
 incomplete; see [the monitor design gate](ANDROID-FSYNC-MONITOR-DESIGN.md). No
 production monitor, Wine runtime patch, Proton build, WCP/APK, or device test was made.
