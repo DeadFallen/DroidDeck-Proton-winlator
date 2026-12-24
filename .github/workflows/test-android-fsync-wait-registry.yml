@@ -67,8 +67,7 @@ jobs:
       - name: Run FSYNC monitor startup and cancellation failure policy
         run: |
           set -euo pipefail
-          cc -std=c11 -O2 -Wall -Wextra -Werror -I. \\
-            tests/test-android-fsync-monitor-startup.c -o "$RUNNER_TEMP/fsync-monitor-startup"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I. tests/test-android-fsync-monitor-startup.c -o "$RUNNER_TEMP/fsync-monitor-startup"
           "$RUNNER_TEMP/fsync-monitor-startup"
 
       - name: Run FSYNC monitor poll policy matrix
