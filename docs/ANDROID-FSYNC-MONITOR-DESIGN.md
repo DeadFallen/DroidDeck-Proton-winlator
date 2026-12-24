@@ -151,7 +151,8 @@ is exposed. No timeout or periodic poll is proposed for that handshake.
 
 Cancellation write policy for a nonblocking eventfd carrying one 64-bit increment:
 
-- success: cancellation has been queued;
+- exactly an 8-byte write: cancellation has been queued; a short nonnegative write is
+  treated as a protocol failure;
 - `EINTR`: retry the write;
 - `EAGAIN`: treat cancellation as already pending because the eventfd counter is
   saturated and remains readable;
