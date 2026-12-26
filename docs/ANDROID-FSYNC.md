@@ -603,3 +603,22 @@ This is a pure host policy model, not an implementation. The workflow now includ
 execution and Android NDK r27d Bionic syntax coverage for the new test. CI #174 passed the host policy test, Android NDK r27d Bionic syntax check, all existing registry/sequence and lifecycle tests, pinned Wine patch application, and complete source-integration checks: https://github.com/DeadFallen/DroidDeck-Proton-winlator/actions/runs/51514041340. This remains source/host validation only. The exit-path inventory remains
 incomplete; see [the monitor design gate](ANDROID-FSYNC-MONITOR-DESIGN.md). No
 production monitor, Wine runtime patch, Proton build, WCP/APK, or device test was made.
+
+
+### Exit-path timing audit update (2026-12-26)
+
+Expanded `docs/ANDROID-FSYNC-MONITOR-DESIGN.md` with an evidence matrix for
+`RtlExitUserProcess`, self-target `NtTerminateProcess`, `abort_process`,
+`process_exit_wrapper`, direct libc exits, fatal signals, thread exits, DLL detach,
+and wineserver last-user-thread teardown.
+
+Important finding: the existing `process_exiting` assignment shown by the repository's
+Wine hotfix artifact occurs after `NtTerminateProcess(NULL, status)` has already
+terminated other threads. It is not an adequate early LOCAL_EXIT notification for the
+monitor. Candidate local-exit claims must happen before socket teardown/server self-exit
+requests and before loader/PEB lock acquisition; remote-process termination and ordinary
+thread exit must not claim process-wide exit.
+
+This is still a partial inventory. The current repository does not contain the pinned
+Wine source tree, and patch artifacts do not prove complete call-site coverage. No
+production monitor, Wine runtime patch, Proton build, WCP/APK, or device test was made.
