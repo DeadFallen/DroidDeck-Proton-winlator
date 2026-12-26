@@ -231,6 +231,46 @@ patches above are artifacts, not proof that every patch is applied to the runtim
 No cross-repository source was edited during this audit. Consequently this matrix narrows
 the known gaps but does not close the complete exit-path blocker.
 
+
+## Candidate process-wide termination after confirmed server death
+
+The process-wide termination primitive is a separate decision from lifecycle arbitration.
+The monitor must first win `ACTIVE -> SERVER_DEAD`; only that winner may terminate the
+client. A losing monitor must do nothing.
+
+The already-recorded pinned-source audit found that Wine's `abort_process(status)`
+removes its EAC PID marker and then calls `_exit(get_unix_exit_code(status))`.
+The Android 16 Bionic source audit found that LP64 `_exit()` maps to the
+process-wide `exit_group` operation. This makes direct `_exit()` from the native
+monitor thread a plausible fail-stop primitive after confirmed peer HUP:
+
+- It terminates all Wine and native threads, including threads blocked on futexes
+  referring to the dead wineserver's old shared-memory inode.
+- It does not need to acquire loader, PEB, wineserver, or libc cleanup locks.
+- It does not run atexit handlers or DLL detach callbacks, which is intentional for
+  an already-invalid client/server relationship but means normal cleanup is skipped.
+- It should be used only after the monitor wins the SERVER_DEAD CAS. It must never be
+  used for ambiguous `POLLERR`, `POLLNVAL`, cancellation-channel failure, or a local
+  orderly exit.
+
+This is a candidate, not an implementation approval. Remaining questions:
+1. Choose and document the Unix exit status that represents abnormal wineserver loss
+   without colliding with Wine's normal exit-code translation.
+2. Decide whether to call raw Bionic `_exit()` or route through Wine's
+   `abort_process()`. The latter performs EAC PID marker cleanup but also touches
+   shared Wine global state; its race with concurrent normal exit must be reviewed.
+3. Prove the monitor thread can reach the chosen primitive without requiring Wine TEB
+   state or taking locks. A direct libc `_exit()` call appears simpler than invoking
+   Wine cleanup, but the actual insertion point is not implemented.
+4. Define what local-exit code does if its eventfd cancellation write fails after
+   another thread may be blocked in `poll()`. An unbounded join is forbidden; an
+   immediate fallback termination may be safer than continuing teardown, but its
+   status/cleanup semantics need an explicit decision.
+
+A process-wide `_exit()` candidate reduces the need for the monitor to wake each
+individual futex waiter, but it does not solve early local-exit notification, monitor
+startup, join ordering, or complete exit-path coverage. No runtime behavior is changed.
+
 ## Current evidence
 
 - CI #162 passed registry/sequence tests, peer-death poll probe, eventfd pre-signal
