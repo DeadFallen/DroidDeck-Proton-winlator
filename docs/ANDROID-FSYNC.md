@@ -622,3 +622,19 @@ thread exit must not claim process-wide exit.
 This is still a partial inventory. The current repository does not contain the pinned
 Wine source tree, and patch artifacts do not prove complete call-site coverage. No
 production monitor, Wine runtime patch, Proton build, WCP/APK, or device test was made.
+
+
+### Process-wide peer-death termination candidate (2026-12-26)
+
+Documented a candidate for the monitor's SERVER_DEAD winner: direct Bionic
+`_exit()` from the native monitor thread. Prior pinned-source inspection found Wine's
+`abort_process()` already ends in `_exit(get_unix_exit_code(status))`; Android 16
+Bionic source maps LP64 `_exit()` to process-wide `exit_group`. This would terminate
+all threads blocked on the dead server's old shared-memory futexes without acquiring
+Wine locks or relying on atexit.
+
+Not implemented. Exit-status semantics, direct `_exit()` versus Wine
+`abort_process()`, monitor-thread context, and cancellation-write failure behavior
+remain open. This candidate applies only after the monitor wins the confirmed
+SERVER_DEAD arbitration; it must not be used for ambiguous poll errors or local exit.
+See the monitor design gate for constraints.
