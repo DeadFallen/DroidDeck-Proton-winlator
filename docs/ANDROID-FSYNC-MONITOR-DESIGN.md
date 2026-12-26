@@ -188,6 +188,49 @@ therefore remains **incomplete**, and production monitor work remains blocked.
 The new host test covers only the policy table above. It does not validate Bionic thread
 creation, eventfd syscalls, monitor readiness, join behavior, or process termination.
 
+
+## Exit-path audit: entry-point timing and coverage (2026-12-26)
+
+This section tightens the earlier inventory using the shutdown-related patch artifacts
+present in this repository and the pinned-source findings already recorded above. It is
+a **partial source-evidence matrix**, not a claim that every exit call in the pinned Wine
+tree has been enumerated.
+
+| Path | Evidence in this repository / prior pinned-source inspection | Monitor consequence | Status |
+|---|---|---|---|
+| `RtlExitUserProcess(status)` | Patch artifact `0041-ntdll-terminate-on-contended-srw-locks-during-process-exit.patch` shows loader/PEB locks acquired before `NtTerminateProcess(NULL, status)`; `process_exiting` is set only after that request returns. | A monitor's LOCAL_EXIT claim placed at the existing `process_exiting = TRUE` point is too late. A candidate hook must run at function entry, before loader locks and before the server request. It must be idempotent when called through another exit path. | Entry hook not implemented or validated. |
+| `NtTerminateProcess(handle, status)` targeting this process | Pending patch `ntdll-block-apcs-until-process-exit-state-is-set.patch` shows self-termination issuing the server request, then taking `exit_process()` when `process_exiting` is already set or `abort_process()` otherwise. | The self-target case needs a local-exit claim before the server request can close/tear down the connection. A remote-process termination must not mark this client process as exiting. The exact self-handle predicate and all callers need validation against the pinned source. | Partial path evidence; no monitor hook. |
+| `abort_process(status)` | Prior pinned-source inspection found it calls `delete_eac_wine_pid()` and then `_exit()`; the pending NtTerminateProcess patch identifies it as the non-`process_exiting` self-termination branch. | Must claim LOCAL_EXIT before entering the non-atexit `_exit` path. A libc atexit callback cannot cover it. | Direct path known; full caller inventory not complete. |
+| `process_exit_wrapper(status)` | Prior pinned-source inspection found it closes `fd_socket` and then calls `exit(status)`. | Must claim LOCAL_EXIT and signal the monitor before closing the socket. An atexit callback is too late to prevent the monitor observing local socket teardown as peer death. | Direct path known; call-site inventory not complete. |
+| libc `exit()` outside `process_exit_wrapper()` | No complete whole-tree call-site inventory is recorded in this repository. | Any direct caller bypassing the Wine wrapper may reach Bionic finalization without an early Wine lifecycle claim. Registering an atexit callback does not close this timing gap. | Unknown; blocker. |
+| Fatal process-terminating signals / `SIGKILL` | Prior pinned-source inspection records Wine handlers for several termination signals using an exit path with atexit; `SIGKILL` and abrupt kernel death bypass handlers and atexit. | A process-wide fatal signal kills the monitor thread along with the process, so orderly eventfd cancellation is not required for that process. Signal handlers that convert a signal into ordinary cleanup still need an early local-exit claim before socket teardown. | Signal classes differ; complete handler/call-site audit remains open. |
+| Individual thread return / `pthread_exit()` | Wine's thread teardown is distinct from process exit. Patch artifact `0037-server-terminate-system-threads-with-last-user-thread.patch` concerns wineserver's process thread accounting, not an ntdll client monitor hook. | A user-thread exit must not claim process-wide LOCAL_EXIT while other Wine threads remain. The monitor's lifetime and last-user-thread behavior need a separate ownership rule. | Not a process-exit hook; interaction unresolved. |
+| DLL process-detach callbacks | Patch artifact `0041` runs `LdrShutdownProcess()` after the `process_exiting` flag is set in that patch's proposed ordering. | Detach callbacks are too late to serve as the first local-exit notification. They can run while other threads have already been terminated and locks are orphaned. | Not an early hook. |
+| wineserver last-user-thread teardown | Patch artifact `0037` terminates remaining system threads when the final user thread is removed from the server-side process object. | This is server-side thread accounting. It does not notify already-connected ntdll clients whose futex waits refer to an old shared-memory inode after abnormal server death. | Separate lifecycle; does not solve client waiters. |
+
+### Required hook ordering if this design is revisited
+
+1. A single idempotent local-exit helper must CAS `ACTIVE -> LOCAL_EXIT` before any
+   local wineserver socket close, self-termination server request, or process-detach
+   lock acquisition that can block.
+2. Candidate callers include the entry of `RtlExitUserProcess`, the self-target branch
+   of `NtTerminateProcess`, `abort_process()`, and `process_exit_wrapper()`. They
+   must share one helper; independently closing descriptors or joining the monitor from
+   each path risks recursion and double teardown.
+3. Remote `NtTerminateProcess` requests and ordinary per-thread teardown must not claim
+   process-wide LOCAL_EXIT.
+4. The helper must not wait for the monitor while holding loader/PEB/server locks that
+   the monitor or its termination path could need. A separate cleanup owner/order is
+   still required.
+5. The inventory must enumerate every direct `exit()`, `_exit()`, `abort()`,
+   fatal-signal handler, and thread-exit path in the exact pinned Wine commit and
+   relevant Android libc boundary before claiming coverage.
+
+The current repository does not contain the pinned Wine source tree itself, and the
+patches above are artifacts, not proof that every patch is applied to the runtime source.
+No cross-repository source was edited during this audit. Consequently this matrix narrows
+the known gaps but does not close the complete exit-path blocker.
+
 ## Current evidence
 
 - CI #162 passed registry/sequence tests, peer-death poll probe, eventfd pre-signal
