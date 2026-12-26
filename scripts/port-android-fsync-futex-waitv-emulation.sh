@@ -79,7 +79,7 @@ drm_block = """    else if (do_fsync())
 #endif
     }
 """
-plain_block = "    else if (do_fsync()) reply->sync_shm_idx = fsync_grab_shm_idx( fd );\n"
+plain_block = "    else if (do_fsync()) reply->fsync_shm_idx = fsync_grab_shm_idx( fd );\n"
 if drm_block in text:
     text = text.replace(drm_block, plain_block, 1)
 elif plain_block not in text:
@@ -104,7 +104,7 @@ drm_block = """    else if (do_fsync())
 #endif
     }
 """
-plain_block = "    else if (do_fsync()) reply->sync_shm_idx = fd;\n"
+plain_block = "    else if (do_fsync()) reply->fsync_shm_idx = fd;\n"
 if drm_block in text:
     text = text.replace(drm_block, plain_block, 1)
 elif plain_block not in text:
@@ -131,7 +131,7 @@ drm_block = """                if (do_fsync())
                 }
                 else
 """
-plain_block = """                if (do_fsync()) data->alert_fd = fd = reply->sync_shm_idx;
+plain_block = """                if (do_fsync()) fd = reply->fsync_shm_idx;
                 else
 """
 if drm_block in text:
@@ -184,7 +184,7 @@ text = replace_once(text, "    int shm_idx;\n    int *shm;\n", "    int shm_idx 
 text = replace_once(
     text,
     "#include <stdint.h>\n",
-    "#include <stdint.h>\n#include <string.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#include \"../android/shm_utils/shm_utils.h\"\n#endif\n",
+    "#include <stdint.h>\n#include <string.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#endif\n",
     "server FSYNC Android includes",
 )
 new_support = """int fsync_check_support(void)
@@ -292,12 +292,9 @@ text = replace_once(
 text = replace_once(
     text,
     "#include <stdint.h>\n",
-    "#include <stdint.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#include \"../../../android/shm_utils/shm_utils.h\"\n#endif\n",
+    "#include <stdint.h>\n#ifdef __ANDROID__\n#include <linux/futex.h>\n#endif\n",
     "ntdll FSYNC Android includes",
 )
-
-# The reference patch renamed this protocol member for its Android sync path.
-text = text.replace("reply->fsync_shm_idx", "reply->sync_shm_idx")
 
 # Skip the futex_waitv capability probe on Android; the server has already
 # selected the FSYNC path and this port emulates waitv using ordinary futex.
@@ -459,7 +456,7 @@ print("- DRM syncobj FD handoff removed; shared FSYNC indices remain")
 PY
 
 REPORT="$ROOT/android-patch-application.txt"
-if [[ -f "$REPORT" ]] && ! grep -Fq "Android FSYNC: upstream shared-futex emulation" "$REPORT"; then
+if [[ ! -f "$REPORT" ]] || ! grep -Fq "Android FSYNC: upstream shared-futex emulation" "$REPORT"; then
   printf '%s\n' "PORT_NOTE              Android FSYNC: upstream shared-futex emulation; no DRM syncobj or futex_waitv syscall required." >> "$REPORT"
 fi
 

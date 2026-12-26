@@ -38,6 +38,9 @@ carries the same fix (`ge-video-rework/0096`), so it is part of tier 2 now.
 Wine source: [`The412Banner/proton-wine`](https://github.com/The412Banner/proton-wine), branch
 `banner-proton/11.19` (the `wine` submodule). Versions and pins: `banner-proton/VERSION` and `banner-proton/PINS`.
 
+Experimental Android FSYNC waiter-registry work and its validation limits are documented in
+[`docs/ANDROID-FSYNC.md`](docs/ANDROID-FSYNC.md). This prototype is not yet validated on an Android device.
+
 _Formerly Banner-Proton; releases up to 11-7.2 used the old name._
 
 <details>

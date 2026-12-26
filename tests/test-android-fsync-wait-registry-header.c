@@ -1,7 +1,13 @@
 #define _GNU_SOURCE
+struct shared_test;
+static struct shared_test *race_shared;
+static void test_hook(unsigned int stage);
+static void check(int condition, const char *message);
+#define WINE_FSYNC_WAITV_TEST_HOOK(stage) test_hook(stage)
 #include "../android-fsync-waitv.h"
 
 #include <signal.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -14,7 +20,200 @@ struct shared_test
     uint32_t ready[8];
     int results[8];
     int errors[8];
+    uint32_t race_word[2];
+    uint32_t race_sequence;
+    int race_result;
+    uint32_t hook_target;
+    uint32_t hook_seen;
+    uint32_t hook_release;
 };
+
+
+static void test_hook(unsigned int stage)
+{
+    if (!race_shared || stage != __atomic_load_n(&race_shared->hook_target, __ATOMIC_ACQUIRE))
+        return;
+    __atomic_store_n(&race_shared->hook_seen, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&race_shared->hook_release, __ATOMIC_ACQUIRE)) usleep(1000);
+}
+
+static void *keyed_registration_race_waiter(void *arg)
+{
+    struct shared_test *shared = arg;
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->race_word[0], 0, 777 },
+        { &shared->race_word[1], 0, 778 }
+    };
+    shared->race_result = wine_fsync_waitv_wait(&shared->registry, entries, 2,
+                                                 NULL, CLOCK_MONOTONIC);
+    return NULL;
+}
+
+static int wait_for_keyed_slot(struct shared_test *shared, uint32_t key)
+{
+    unsigned int attempt, i;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        for (i = 0; i < WINE_FSYNC_WAITV_SLOTS; ++i)
+        {
+            struct wine_fsync_waitv_slot *slot = &shared->registry.slots[i];
+            uint32_t bucket = wine_fsync_waitv_bucket_for(key);
+            uint64_t bit = 1ull << (i & 63);
+            if (__atomic_load_n(&slot->owner, __ATOMIC_ACQUIRE) &&
+                __atomic_load_n(&slot->count, __ATOMIC_ACQUIRE) == 2 &&
+                __atomic_load_n(&slot->keys[0], __ATOMIC_RELAXED) == key &&
+                (__atomic_load_n(&shared->registry.buckets[bucket].slots[i >> 6],
+                                 __ATOMIC_ACQUIRE) & bit) &&
+                (__atomic_load_n(&shared->registry.buckets[bucket].words_seen,
+                                 __ATOMIC_SEQ_CST) & (1u << (i >> 6))))
+                return (int)i;
+        }
+        usleep(1000);
+    }
+    return -1;
+}
+
+static void *keyed_reuse_race_waiter(void *arg)
+{
+    struct shared_test *shared = arg;
+    struct wine_fsync_waitv_entry entries[2] = {
+        { &shared->race_word[0], 0, 1801 },
+        { &shared->race_word[1], 0, 1802 }
+    };
+    int result = wine_fsync_waitv_wait(&shared->registry, entries, 2,
+                                       NULL, CLOCK_MONOTONIC);
+    __atomic_store_n(&shared->race_result, result, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void *stale_keyed_notifier(void *arg)
+{
+    struct shared_test *shared = arg;
+    (void)wine_fsync_waitv_wake(&shared->registry, 777, INT_MAX);
+    return NULL;
+}
+
+static void *fallback_registration_race_waiter(void *arg);
+
+static void test_registration_notification_races(struct shared_test *shared)
+{
+    pthread_t thread;
+    unsigned int attempt;
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    shared->race_word[0] = shared->race_word[1] = 0;
+    shared->race_result = -99;
+    shared->hook_target = WINE_FSYNC_WAITV_TEST_BUCKET_BIT_PUBLISHED;
+    shared->hook_seen = shared->hook_release = 0;
+    race_shared = shared;
+
+    check(!pthread_create(&thread, NULL, keyed_registration_race_waiter, shared),
+          "create keyed registration-race waiter");
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&shared->hook_seen, __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    check(attempt < 3000, "pause after keyed bitmap bit but before summary publication");
+    __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+    check(wine_fsync_waitv_wake(&shared->registry, 777, INT_MAX) == 0,
+          "notifier may miss a not-yet-published summary during registration");
+    __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
+    check(!pthread_join(thread, NULL), "join keyed registration-race waiter");
+    check(shared->race_result == 0,
+          "post-publication object recheck closes keyed notifier registration race");
+
+    /*
+     * Keys 777 and 1801 deliberately hash to the same bucket. The stale
+     * bitmap snapshot therefore still contains the reused slot bit; exact-key
+     * validation, not merely bucket membership, must reject the new waiter.
+     *
+     * Freeze a notifier after it snapshots the old slot bit. Let the old
+     * waiter finish and reuse that same slot for a different key. The stale
+     * notifier must inspect the new slot contents and must not wake it.
+     */
+    {
+        pthread_t old_waiter, notifier, new_waiter;
+        int old_slot, new_slot;
+
+        wine_fsync_waitv_registry_init(&shared->registry);
+        shared->race_word[0] = shared->race_word[1] = 0;
+        __atomic_store_n(&shared->race_result, -99, __ATOMIC_RELEASE);
+        shared->hook_target = WINE_FSYNC_WAITV_TEST_WAKE_BITMAP_SNAPSHOT;
+        shared->hook_seen = shared->hook_release = 0;
+
+        check(!pthread_create(&old_waiter, NULL, keyed_registration_race_waiter, shared),
+              "create old keyed waiter for notifier/reuse race");
+        old_slot = wait_for_keyed_slot(shared, 777);
+        check(old_slot >= 0, "old keyed waiter publishes its slot");
+        check(!pthread_create(&notifier, NULL, stale_keyed_notifier, shared),
+              "create notifier paused after old bitmap snapshot");
+        for (attempt = 0; attempt < 3000; ++attempt)
+        {
+            if (__atomic_load_n(&shared->hook_seen, __ATOMIC_ACQUIRE)) break;
+            usleep(1000);
+        }
+        check(attempt < 3000, "pause notifier after old slot bitmap snapshot");
+
+        __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+        {
+            uint32_t expected = __atomic_load_n(
+                &shared->registry.slots[old_slot].futex_word, __ATOMIC_ACQUIRE);
+            check(!(expected & 1), "old waiter slot is armed before synthetic wake");
+            __atomic_store_n(&shared->registry.slots[old_slot].futex_word,
+                             expected | 1, __ATOMIC_RELEASE);
+            (void)wine_fsync_waitv_futex_wake(
+                &shared->registry.slots[old_slot].futex_word, 1);
+        }
+        check(!pthread_join(old_waiter, NULL), "old waiter releases its slot");
+        check(shared->race_result == 0, "old waiter observes its object state change");
+
+        __atomic_store_n(&shared->race_word[0], 0, __ATOMIC_SEQ_CST);
+        __atomic_store_n(&shared->race_result, -99, __ATOMIC_RELEASE);
+        check(!pthread_create(&new_waiter, NULL, keyed_reuse_race_waiter, shared),
+              "create new waiter reusing old slot");
+        new_slot = wait_for_keyed_slot(shared, 1801);
+        check(new_slot == old_slot, "new key reuses the released registry slot");
+
+        __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
+        check(!pthread_join(notifier, NULL), "join stale notifier after slot reuse");
+        usleep(50000);
+        check(__atomic_load_n(&shared->race_result, __ATOMIC_ACQUIRE) == -99,
+              "stale notifier does not wake a reused slot registered for another key");
+
+        __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+        check(wine_fsync_waitv_wake(&shared->registry, 1801, INT_MAX) == 1,
+              "current key still wakes the reused slot");
+        check(!pthread_join(new_waiter, NULL), "join new keyed waiter");
+        check(__atomic_load_n(&shared->race_result, __ATOMIC_ACQUIRE) == 0,
+              "new waiter completes only for its own key");
+        shared->hook_target = 0;
+    }
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    shared->race_word[0] = shared->race_word[1] = 0;
+    shared->race_sequence = 0;
+    shared->hook_target = WINE_FSYNC_WAITV_TEST_FALLBACK_BITMAP_PUBLISHED;
+    shared->hook_seen = shared->hook_release = 0;
+    __atomic_store_n(&shared->race_result, -99, __ATOMIC_RELEASE);
+
+    check(!pthread_create(&thread, NULL, fallback_registration_race_waiter, shared),
+          "create fallback registration-race waiter");
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&shared->hook_seen, __ATOMIC_ACQUIRE)) break;
+        usleep(1000);
+    }
+    check(attempt < 3000, "pause after fallback bitmap bit but before summary publication");
+    __atomic_store_n(&shared->race_word[0], 1, __ATOMIC_SEQ_CST);
+    check(!wine_fsync_waitv_fallback_active(&shared->registry),
+          "notifier may miss fallback waiter before summary publication");
+    __atomic_store_n(&shared->hook_release, 1, __ATOMIC_RELEASE);
+    check(!pthread_join(thread, NULL), "join fallback registration-race waiter");
+    check(shared->race_result == 0,
+          "fallback object recheck after registration closes notifier race");
+    race_shared = NULL;
+}
 
 static void check(int condition, const char *message)
 {
@@ -73,8 +272,20 @@ static void test_timeout_and_early_state(struct shared_test *shared)
     shared->words[0][0] = 0;
     shared->words[0][1] = 0;
     deadline_after(&deadline, 50);
+    wine_fsync_waitv_registry_init(&shared->registry);
     result = wine_fsync_waitv_wait(&shared->registry, entries, 2, &deadline, CLOCK_MONOTONIC);
     check(result == -1 && errno == ETIMEDOUT, "absolute timeout");
+    {
+        unsigned int word, bucket;
+        for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+            check(__atomic_load_n(&shared->registry.used[word], __ATOMIC_ACQUIRE) == 0,
+                  "timeout path releases every waiter slot");
+        for (bucket = 0; bucket < WINE_FSYNC_WAITV_BUCKETS; ++bucket)
+            for (word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+                check(__atomic_load_n(&shared->registry.buckets[bucket].slots[word],
+                                      __ATOMIC_ACQUIRE) == 0,
+                      "timeout path removes every keyed bucket registration");
+    }
 
     __atomic_store_n(&shared->words[0][1], 1, __ATOMIC_SEQ_CST);
     result = wine_fsync_waitv_wait(&shared->registry, entries, 2, NULL, CLOCK_MONOTONIC);
@@ -406,6 +617,18 @@ static void test_eintr(struct shared_test *shared)
     }
 
     while (!__atomic_load_n(&shared->ready[0], __ATOMIC_ACQUIRE)) usleep(1000);
+    for (attempt = 0; attempt < 2000; ++attempt)
+    {
+        if (find_slot_for_pid(&shared->registry, child) < WINE_FSYNC_WAITV_SLOTS) break;
+        usleep(1000);
+    }
+    check(attempt < 2000, "EINTR waiter publishes its registry slot before signal delivery");
+
+    /*
+     * The first signal can race with the transition from registration to the
+     * futex syscall. Keep retrying until the blocked syscall is interrupted;
+     * then verify the normal error-return path releases every registry link.
+     */
     for (attempt = 0; attempt < 100; ++attempt)
     {
         kill(child, SIGUSR1);
@@ -420,6 +643,14 @@ static void test_eintr(struct shared_test *shared)
           "EINTR waiter exits");
     check(shared->results[0] == -1 && shared->errors[0] == EINTR,
           "EINTR is propagated to Wine caller");
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_WORDS; ++attempt)
+        check(__atomic_load_n(&shared->registry.used[attempt], __ATOMIC_ACQUIRE) == 0,
+              "EINTR error path releases every waiter slot");
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_BUCKETS; ++attempt)
+        for (unsigned int word = 0; word < WINE_FSYNC_WAITV_WORDS; ++word)
+            check(__atomic_load_n(&shared->registry.buckets[attempt].slots[word],
+                                  __ATOMIC_ACQUIRE) == 0,
+                  "EINTR error path removes every keyed bucket registration");
 }
 
 static void test_dead_slot_sweep(struct shared_test *shared)
@@ -461,6 +692,54 @@ static void test_dead_slot_sweep(struct shared_test *shared)
           "dead waiter slot reclaimed");
 }
 
+static void test_sparse_word_summaries(struct shared_test *shared)
+{
+    const uint32_t key = 0x2468aceu;
+    unsigned int bucket = wine_fsync_waitv_bucket_for(key);
+    struct wine_fsync_waitv_slot *slot = &shared->registry.slots[64];
+    unsigned int i;
+    int fallback_slot;
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    __atomic_store_n(&slot->owner, wine_fsync_waitv_owner(), __ATOMIC_RELEASE);
+    __atomic_store_n(&slot->futex_word, 2, __ATOMIC_RELEASE);
+    __atomic_store_n(&slot->keys[0], key, __ATOMIC_RELAXED);
+    __atomic_store_n(&slot->count, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&shared->registry.buckets[bucket].words_seen, 1u << 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&shared->registry.buckets[bucket].slots[1], 1ull, __ATOMIC_RELEASE);
+    check(wine_fsync_waitv_wake(&shared->registry, key, INT_MAX) == 1,
+          "sparse wake summary reaches a waiter in bitmap word 1");
+    check(__atomic_load_n(&slot->futex_word, __ATOMIC_ACQUIRE) == 3,
+          "sparse summary marks the high-word waiter as woken");
+
+    wine_fsync_waitv_registry_init(&shared->registry);
+    for (i = 0; i < 64; ++i)
+        __atomic_store_n(&shared->registry.fallback_slots[i].owner,
+                         wine_fsync_waitv_owner(), __ATOMIC_RELEASE);
+    fallback_slot = wine_fsync_waitv_fallback_register(&shared->registry);
+    check(fallback_slot == 64, "fallback allocator reaches bitmap word 1");
+    check(__atomic_load_n(&shared->registry.fallback_words_seen, __ATOMIC_ACQUIRE) & (1u << 1),
+          "fallback summary publishes bitmap word 1");
+    check(wine_fsync_waitv_fallback_active(&shared->registry),
+          "fallback summary finds active waiter in bitmap word 1");
+    wine_fsync_waitv_fallback_unregister(&shared->registry, (unsigned int)fallback_slot);
+    check(!wine_fsync_waitv_fallback_active(&shared->registry),
+          "fallback summary reports empty bitmap after unregister");
+}
+
+
+static void *fallback_registration_race_waiter(void *arg)
+{
+    struct shared_test *shared = arg;
+    int slot = wine_fsync_waitv_fallback_register(&shared->registry);
+    uint32_t expected = __atomic_load_n(&shared->race_sequence, __ATOMIC_ACQUIRE);
+    (void)expected;
+    shared->race_result = (expected == 0 &&
+                           __atomic_load_n(&shared->race_word[0], __ATOMIC_SEQ_CST)) ? 0 : -1;
+    if (slot >= 0) wine_fsync_waitv_fallback_unregister(&shared->registry, (unsigned int)slot);
+    return NULL;
+}
+
 int main(void)
 {
     struct shared_test *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
@@ -472,6 +751,8 @@ int main(void)
     test_slot_reuse(shared);
     test_eintr(shared);
     test_dead_slot_sweep(shared);
+    test_sparse_word_summaries(shared);
+    test_registration_notification_races(shared);
     puts("Android FSYNC shared selective registry header: PASS");
     return 0;
 }

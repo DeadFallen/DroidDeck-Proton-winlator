@@ -36,21 +36,130 @@ check_layout() {
 }
 
 check_registry() {
-  grep -Fq 'wine_fsync_waitv_registry_init' "$SERVER"
-  grep -Fq 'waitv_shm_name' "$SERVER"
-  grep -Fq 'wine_fsync_waitv_registry_valid' "$NTDLL"
-  grep -Fq 'waitv_shm_name' "$NTDLL"
-  grep -Fq 'wine_fsync_waitv_wait' "$NTDLL"
-  grep -Fq 'wine_fsync_waitv_wake' "$SERVER"
-  grep -Fq 'wine_fsync_waitv_wake' "$NTDLL"
-  grep -Fq 'unsigned int shm_idx;' "$NTDLL"
-  grep -Fq 'wait_keys[MAXIMUM_WAIT_OBJECTS + 1]' "$NTDLL"
-  grep -Fq 'obj->shm_idx' "$NTDLL"
-  grep -Fq 'futex_wait_multiple( futexes, waitcount, wait_keys,' "$NTDLL"
-  grep -Fq 'fallback_waiters' "$NTDLL"
-  grep -Fq 'alert_fd = fd = reply->sync_shm_idx' "$NTDLL_SYNC"
-  grep -Fq "Android FSYNC: upstream shared-futex emulation" "$WINE/../android-patch-application.txt"
-  echo "PASS: selective waiter registry lifecycle and object-key wiring"
+  local file pattern
+  for pair in \
+    "$SERVER|wine_fsync_waitv_registry_init" \
+    "$SERVER|waitv_shm_name" \
+    "$NTDLL|waitv_registry = mmap( NULL, sizeof(*waitv_registry)" \
+    "$NTDLL|waitv_shm_name" \
+    "$NTDLL|wine_fsync_waitv_wait" \
+    "$SERVER|wine_fsync_waitv_wake" \
+    "$NTDLL|wine_fsync_waitv_wake" \
+    "$NTDLL|unsigned int shm_idx;" \
+    "$NTDLL|wait_keys[MAXIMUM_WAIT_OBJECTS + 1]" \
+    "$NTDLL|obj->shm_idx" \
+    "$NTDLL|futex_wait_multiple( futexes, waitcount, wait_keys," \
+    "$NTDLL|wine_fsync_waitv_fallback_register" \
+    "$NTDLL|wine_fsync_waitv_fallback_unregister" \
+    "$NTDLL_SYNC|fd = reply->fsync_shm_idx" \
+    "$WINE/../android-patch-application.txt|Android FSYNC: upstream shared-futex emulation"; do
+    file="${pair%%|*}"
+    pattern="${pair#*|}"
+    grep -Fq "$pattern" "$file" || { echo "missing registry integration marker '$pattern' in $file" >&2; exit 1; }
+  done
+  python3 - "$SERVER" "$NTDLL" <<'PY'
+import pathlib
+import re
+import sys
+
+server = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+ntdll = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+
+def body(source, signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("missing function: " + signature)
+    brace = source.find("{", start)
+    if brace < 0:
+        raise SystemExit("missing body: " + signature)
+    depth = 0
+    for pos in range(brace, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:pos + 1]
+    raise SystemExit("unterminated function: " + signature)
+
+cleanup = body(server, "static void shm_cleanup(void)")
+for token in ("munmap( waitv_registry", "close( waitv_shm_fd )",
+              "shm_unlink( waitv_shm_name )"):
+    if token not in cleanup:
+        raise SystemExit("server registry cleanup missing: " + token)
+if "atexit( shm_cleanup );" not in server:
+    raise SystemExit("server registry cleanup is not registered at exit")
+
+# The server must publish a fully initialized companion mapping before it
+# registers normal-exit cleanup. This does not claim crash/SIGKILL recovery.
+server_init = body(server, "void fsync_init(void)")
+for token in ("shm_open( waitv_shm_name", "ftruncate( waitv_shm_fd",
+              "waitv_registry = mmap", "wine_fsync_waitv_registry_init( waitv_registry )"):
+    if token not in server_init:
+        raise SystemExit("server wait registry initialization missing: " + token)
+if server_init.index("wine_fsync_waitv_registry_init( waitv_registry )") > server_init.index("atexit( shm_cleanup );"):
+    raise SystemExit("server registers cleanup before registry initialization")
+
+cleanup_order = [cleanup.index(token) for token in
+                 ("munmap( waitv_registry", "close( waitv_shm_fd )",
+                  "shm_unlink( waitv_shm_name )")]
+if cleanup_order != sorted(cleanup_order):
+    raise SystemExit("server registry cleanup order is unsafe")
+
+init = body(ntdll, "void fsync_init( DWORD pid )")
+for token in ("shm_open( waitv_shm_name, O_RDWR, 0600 )",
+              "fstat( waitv_shm_fd", "st.st_size != sizeof(*waitv_registry)",
+              "waitv_registry = mmap( NULL, sizeof(*waitv_registry)",
+              "wine_fsync_waitv_registry_valid( waitv_registry )"):
+    if token not in init:
+        raise SystemExit("ntdll registry attachment missing: " + token)
+
+# Verify the actual server signaler functions, rather than regex-matching
+# arbitrary text around the notifier name. Both paths must wake all keyed
+# waiters and carry the object's stable shared-memory index.
+def server_function(signature):
+    start = server.find(signature)
+    if start < 0:
+        raise SystemExit("missing server signaler: " + signature)
+    brace = server.find("{", start)
+    depth = 0
+    for pos in range(brace, len(server)):
+        if server[pos] == "{":
+            depth += 1
+        elif server[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return server[brace:pos + 1]
+    raise SystemExit("unterminated server signaler: " + signature)
+
+for signature in ("void fsync_set_event(", "void fsync_abandon_mutex("):
+    signaler = server_function(signature)
+    if "android_fsync_notify_waiters( shm_idx, INT_MAX );" not in signaler:
+        raise SystemExit("server signaler must notify keyed waiters with INT_MAX: " + signature)
+
+# All object futex wake callsites in ntdll must carry the stable shared index.
+object_wakes = re.findall(
+    r"futex_wake\s*\(\s*&(?:semaphore->count|event->signaled|mutex->tid)\s*,[^;]*\);",
+    ntdll)
+if not object_wakes or ntdll.count("futex_wake( &semaphore->count, INT_MAX, obj.shm_idx );") != 1:
+    raise SystemExit("semaphore wake is not keyed or missing")
+for expr in object_wakes:
+    # Direct object signal paths use obj.shm_idx; wait-all rollback is inside
+    # the indexed loop and correctly uses obj->shm_idx.
+    if not re.search(r"obj(?:\.|->)shm_idx", expr):
+        raise SystemExit("ntdll object wake is missing its stable shared-memory key")
+print("PASS: server registry cleanup, ntdll mapping, and keyed wake capacity")
+PY
+  grep -Fq 'wine_fsync_waitv_fallback_active( waitv_registry )' "$NTDLL" || {
+    echo "missing dead-owner-aware ntdll fallback notification check" >&2; exit 1;
+  }
+  grep -Fq 'wine_fsync_waitv_fallback_active( waitv_registry )' "$SERVER" || {
+    echo "missing dead-owner-aware wineserver fallback notification check" >&2; exit 1;
+  }
+  grep -Fq 'fallback_overflow' "$WINE/android/fsync_waitv.h" || {
+    echo "missing bounded fallback overflow mode" >&2; exit 1;
+  }
+  echo "PASS: selective waiter registry lifecycle, object keys, and recoverable fallback tracking"
 }
 
 check_hooks_server() {
@@ -110,7 +219,7 @@ def calls(name):
 
 if len(calls("futex_wait_multiple")) != 4:
     raise SystemExit("ntdll futex_wait_multiple declaration/call-site count mismatch")
-if len(calls("futex_wake")) != 5:
+if len(calls("futex_wake")) != 8:
     raise SystemExit("ntdll futex_wake declaration/call-site count mismatch")
 if len(calls("do_single_wait")) != 3:
     raise SystemExit("ntdll do_single_wait declaration/call-site count mismatch")
@@ -131,9 +240,34 @@ def function_body(signature):
     raise SystemExit("unterminated function: " + signature)
 
 wait_body = function_body("NTSTATUS fsync_wait_objects(")
+rollback = wait_body.split("tooslow:", 1)[1] if "tooslow:" in wait_body else ""
+for restored, wake in (
+    ("__sync_fetch_and_add( &semaphore->count, 1 );",
+     "futex_wake( &semaphore->count, INT_MAX, obj->shm_idx );"),
+    ("__atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );",
+     "futex_wake( &event->signaled, INT_MAX, obj->shm_idx );"),
+):
+    if restored not in rollback or wake not in rollback or rollback.index(restored) > rollback.index(wake):
+        raise SystemExit("wait-all rollback must wake waiters after restoring each resource")
+for required in (
+    "if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex, __ATOMIC_SEQ_CST ))",
+    "goto userapc;",
+    "while ((current = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST )) && current != ~0)",
+    "unsigned char mutex_rollback[MAXIMUM_WAIT_OBJECTS] = {0};",
+    "mutex_rollback[i] = 0;",
+    "mutex_rollback[i] = (tid == ~0) ? 2 : 1;",
+    "if (mutex_rollback[i])",
+    "int restored_tid = mutex_rollback[i] == 2 ? ~0 : 0;",
+    "__atomic_store_n( &mutex->tid, restored_tid, __ATOMIC_SEQ_CST );",
+    "futex_wake( &mutex->tid, INT_MAX, obj->shm_idx );",
+):
+    if required not in wait_body:
+        raise SystemExit("wait-all mutex rollback loses prior ownership state: " + required)
 mixed = re.search(r"if\s*\(has_fsync && has_server\)\s*\{(.*?)\}\s*else if", wait_body, re.S)
 if not mixed or "put_objects( objs, count );" not in mixed.group(1) or "return STATUS_NOT_IMPLEMENTED;" not in mixed.group(1):
     raise SystemExit("mixed FSYNC/server waits must release FSYNC refs and fall back to wineserver")
+if wait_body.index("if (alertable && __atomic_load_n( ntdll_get_thread_data()->fsync_apc_futex") > wait_body.index("/* Yep, still signaled. Now quick, grab everything. */"):
+    raise SystemExit("wait-all must check a pending APC before consuming resources")
 if "if ((ret = inproc_wait( count, handles, type, alertable, timeout )) != STATUS_NOT_IMPLEMENTED)" not in sync_source or "ret = server_wait(" not in sync_source:
     raise SystemExit("sync.c must route STATUS_NOT_IMPLEMENTED waits to wineserver")
 
@@ -150,6 +284,36 @@ for required in (
     if required not in source:
         raise SystemExit("missing ntdll FSYNC key propagation: " + required)
 print("PASS: all ntdll wait/wake call sites carry the expected FSYNC object keys")
+
+# Object indices used as registry keys must remain allocated for the entire
+# wait. get_object_for_wait obtains a reference, and put_objects releases it
+# only after the wait helper has returned.
+get_wait = function_body("static NTSTATUS get_object_for_wait(")
+get_obj = function_body("static NTSTATUS get_object(")
+get_cached = function_body("static BOOL get_cached_object(")
+put_wait = function_body("static void put_objects(")
+put_one = function_body("static void put_object_from_wait(")
+put_ref = function_body("static void put_object(")
+wait_body = function_body("NTSTATUS fsync_wait_objects(")
+if "get_object( handle, obj )" not in get_wait:
+    raise SystemExit("wait object lookup must acquire the FSYNC object reference")
+if "grab_object( obj );" not in get_cached or "get_fsync_idx server request increments shared mem refcount" not in get_obj:
+    raise SystemExit("cached and uncached FSYNC lookups must retain a shared object reference")
+if "put_object_from_wait( &objs[i] )" not in put_wait:
+    raise SystemExit("wait completion must release each retained FSYNC object reference")
+if "put_object( obj );" not in put_one:
+    raise SystemExit("wait completion must release its retained object reference")
+if "__atomic_sub_fetch( &shm[2], 1, __ATOMIC_SEQ_CST )" not in put_ref or "fsync_free_shm_idx" not in put_ref:
+    raise SystemExit("shared object release must decrement or free the shared index")
+if "get_object_for_wait( handles[i], &objs[i], &prev_pids[i] )" not in wait_body:
+    raise SystemExit("FSYNC wait must acquire object references before using shared-index keys")
+wait_call = wait_body.find("futex_wait_multiple( futexes, waitcount, wait_keys,")
+release_call = wait_body.find("put_objects( objs, count );", wait_call)
+if wait_call < 0 or release_call < wait_call:
+    raise SystemExit("wait-any must retain object references until after the keyed wait returns")
+if "do_single_wait( &mutex->tid, current, obj->shm_idx," not in wait_body or "do_single_wait( &event->signaled, 0, obj->shm_idx," not in wait_body:
+    raise SystemExit("wait-all sequential waits must use keys from retained object references")
+print("PASS: FSYNC object references pin shared-index keys through wait completion")
 PY
 }
 
@@ -230,6 +394,7 @@ harness = r"""
 #include <limits.h>
 #include <linux/futex.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -239,7 +404,18 @@ harness = r"""
 #ifndef FUTEX_32
 #define FUTEX_32 2
 #endif
+static volatile uint32_t sequence_hook_target;
+static volatile uint32_t sequence_hook_seen;
+static volatile uint32_t sequence_hook_release;
+static void test_sequence_hook(unsigned int stage);
+#define WINE_FSYNC_WAITV_TEST_HOOK(stage) test_sequence_hook(stage)
 #include "fsync_waitv.h"
+static void test_sequence_hook(unsigned int stage)
+{
+    if (stage != __atomic_load_n(&sequence_hook_target, __ATOMIC_ACQUIRE)) return;
+    __atomic_store_n(&sequence_hook_seen, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&sequence_hook_release, __ATOMIC_ACQUIRE)) usleep(1000);
+}
 struct wine_futex_waitv { uint64_t val; uint64_t uaddr; uint32_t flags; uint32_t __reserved; };
 #define futex_waitv wine_futex_waitv
 #define u64_to_ptr(value) ((void *)(uintptr_t)(value))
@@ -253,6 +429,130 @@ static uint32_t mutex_word;
 static uint32_t second_word;
 static void *get_shm(unsigned int index) { (void)index; return &sequence_word; }
 """ + helper + r"""
+static int sequence_wait_result = -99;
+static int sequence_wait_error;
+static int fallback_timeout_result = -99;
+static int fallback_timeout_error;
+static volatile sig_atomic_t fallback_signal_seen;
+static int fallback_eintr_result = -99;
+static int fallback_eintr_error;
+static void fallback_test_signal_handler(int signal_number)
+{
+    (void)signal_number;
+    fallback_signal_seen = 1;
+}
+static void *fallback_eintr_waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&apc_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { WINE_FSYNC_WAITV_NO_KEY, WINE_FSYNC_WAITV_NO_KEY };
+    (void)unused;
+    {
+        int result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+        int error = errno;
+        __atomic_store_n(&fallback_eintr_error, error, __ATOMIC_RELEASE);
+        __atomic_store_n(&fallback_eintr_result, result, __ATOMIC_RELEASE);
+    }
+    return NULL;
+}
+static void *fallback_timeout_waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&apc_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { WINE_FSYNC_WAITV_NO_KEY, WINE_FSYNC_WAITV_NO_KEY };
+    struct timespec now;
+    struct timespec64 deadline;
+    (void)unused;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    deadline.tv_sec = now.tv_sec;
+    deadline.tv_nsec = now.tv_nsec + 100000000;
+    if (deadline.tv_nsec >= 1000000000)
+    {
+        ++deadline.tv_sec;
+        deadline.tv_nsec -= 1000000000;
+    }
+    fallback_timeout_result = android_futex_wait_multiple(futexes, 2, keys, &deadline, CLOCK_MONOTONIC);
+    fallback_timeout_error = errno;
+    return NULL;
+}
+static void *sequence_fallback_waiter(void *unused)
+{
+    struct wine_futex_waitv futexes[2] = {
+        { .val = 0, .uaddr = (uintptr_t)&object_word, .flags = FUTEX_32 },
+        { .val = 0, .uaddr = (uintptr_t)&apc_word, .flags = FUTEX_32 }
+    };
+    uint32_t keys[2] = { WINE_FSYNC_WAITV_NO_KEY, WINE_FSYNC_WAITV_NO_KEY };
+    (void)unused;
+    sequence_wait_result = android_futex_wait_multiple(futexes, 2, keys, NULL, CLOCK_MONOTONIC);
+    sequence_wait_error = errno;
+    return NULL;
+}
+static void wait_for_sequence_hook(void)
+{
+    unsigned int attempt;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (__atomic_load_n(&sequence_hook_seen, __ATOMIC_ACQUIRE)) return;
+        usleep(1000);
+    }
+    fprintf(stderr, "FAIL: timed out waiting for sequence race hook\\n");
+    exit(30);
+}
+static void run_sequence_fallback_races(void)
+{
+    pthread_t thread;
+
+    /* Notification after fallback registration but before sequence snapshot. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_FALLBACK_PUBLISHED, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) exit(31);
+    wait_for_sequence_hook();
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) exit(32);
+    puts("PASS: sequence fallback catches notification before sequence snapshot");
+
+    /* Notification after sequence snapshot but before the object-state recheck. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_SEQUENCE_SNAPSHOT, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) exit(33);
+    wait_for_sequence_hook();
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) exit(34);
+    puts("PASS: sequence fallback catches notification after snapshot during state recheck");
+
+    /* Notification after state recheck but before FUTEX_WAIT_BITSET. The old
+     * expected sequence must make the real futex syscall return EAGAIN. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_SEQUENCE_BEFORE_WAIT, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) exit(35);
+    wait_for_sequence_hook();
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) exit(36);
+    puts("PASS: sequence fallback closes snapshot-to-futex lost-wake window");
+    __atomic_store_n(&sequence_hook_target, 0, __ATOMIC_RELEASE);
+}
 static int wait_result = -99;
 static int wait_error;
 static int mutex_result = -99;
@@ -320,6 +620,7 @@ int main(void)
     pthread_t thread;
     unsigned int attempt;
     wine_fsync_waitv_registry_init(waitv_registry);
+    run_sequence_fallback_races();
 
     /* Model fsync_abandon_mutex(): owner tid becomes the abandoned sentinel. */
     mutex_word = 123;
@@ -343,7 +644,7 @@ int main(void)
     if (pthread_create(&thread, NULL, waiter, NULL)) return 7;
     for (attempt = 0; attempt < 3000; ++attempt)
     {
-        if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) break;
+        if (wine_fsync_waitv_fallback_active(waitv_registry)) break;
         usleep(1000);
     }
     if (attempt == 3000) return 8;
@@ -351,8 +652,93 @@ int main(void)
     android_fsync_notify_waiters(7, INT_MAX);
     if (pthread_join(thread, NULL)) return 9;
     if (wait_result != 1 || wait_error == ETIMEDOUT) return 10;
-    if (__atomic_load_n(&waitv_registry->fallback_waiters, __ATOMIC_ACQUIRE)) return 11;
+    if (wine_fsync_waitv_fallback_active(waitv_registry)) return 11;
     puts("PASS: APC/no-key fallback wakes through shared sequence futex");
+
+    /* Timeout must unregister the fallback owner even when no object is signaled. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    object_word = 0;
+    apc_word = 0;
+    fallback_timeout_result = -99;
+    fallback_timeout_error = 0;
+    if (pthread_create(&thread, NULL, fallback_timeout_waiter, NULL)) return 17;
+    for (attempt = 0; attempt < 3000; ++attempt)
+    {
+        if (wine_fsync_waitv_fallback_active(waitv_registry)) break;
+        usleep(1000);
+    }
+    if (attempt == 3000) return 18;
+    if (pthread_join(thread, NULL)) return 19;
+    if (fallback_timeout_result != -1 || fallback_timeout_error != ETIMEDOUT) return 20;
+    if (wine_fsync_waitv_fallback_active(waitv_registry)) return 21;
+    puts("PASS: fallback timeout unregisters its owner slot");
+
+    /* A saturated fallback table must retain broad wakeups after registration fails. */
+    wine_fsync_waitv_registry_init(waitv_registry);
+    {
+        uint64_t live_owner = wine_fsync_waitv_owner();
+        for (attempt = 0; attempt < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++attempt)
+        {
+            __atomic_store_n(&waitv_registry->fallback_slots[attempt].owner,
+                             live_owner, __ATOMIC_RELEASE);
+            __atomic_or_fetch(&waitv_registry->fallback_used[attempt >> 6],
+                              1ull << (attempt & 63), __ATOMIC_RELEASE);
+        }
+        __atomic_store_n(&waitv_registry->fallback_words_seen,
+                         (1u << WINE_FSYNC_WAITV_FALLBACK_WORDS) - 1, __ATOMIC_SEQ_CST);
+    }
+    sequence_word = object_word = apc_word = 0;
+    sequence_wait_result = -99;
+    __atomic_store_n(&sequence_hook_target, WINE_FSYNC_WAITV_TEST_SEQUENCE_BEFORE_WAIT, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_seen, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&sequence_hook_release, 0, __ATOMIC_RELEASE);
+    if (pthread_create(&thread, NULL, sequence_fallback_waiter, NULL)) return 29;
+    wait_for_sequence_hook();
+    if (!__atomic_load_n(&waitv_registry->fallback_overflow, __ATOMIC_ACQUIRE)) return 30;
+    /* Remove every synthetic owner: overflow alone must keep broad wakeups enabled. */
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_FALLBACK_SLOTS; ++attempt)
+        __atomic_store_n(&waitv_registry->fallback_slots[attempt].owner, 0, __ATOMIC_RELEASE);
+    for (attempt = 0; attempt < WINE_FSYNC_WAITV_FALLBACK_WORDS; ++attempt)
+        __atomic_store_n(&waitv_registry->fallback_used[attempt], 0, __ATOMIC_RELEASE);
+    if (!wine_fsync_waitv_fallback_active(waitv_registry)) return 31;
+    __atomic_store_n(&object_word, 1, __ATOMIC_SEQ_CST);
+    android_fsync_notify_waiters(31, INT_MAX);
+    __atomic_store_n(&sequence_hook_release, 1, __ATOMIC_RELEASE);
+    if (pthread_join(thread, NULL) || sequence_wait_result != 0) return 32;
+    if (!wine_fsync_waitv_fallback_active(waitv_registry)) return 33;
+    puts("PASS: saturated fallback overflow remains sticky after all tracked slots clear");
+    __atomic_store_n(&sequence_hook_target, 0, __ATOMIC_RELEASE);
+
+    /* A directed signal must interrupt the real fallback futex wait and unregister. */
+    {
+        struct sigaction action = {0};
+        action.sa_handler = fallback_test_signal_handler;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGUSR1, &action, NULL)) return 22;
+        wine_fsync_waitv_registry_init(waitv_registry);
+        object_word = 0;
+        apc_word = 0;
+        fallback_eintr_result = -99;
+        fallback_eintr_error = 0;
+        fallback_signal_seen = 0;
+        if (pthread_create(&thread, NULL, fallback_eintr_waiter, NULL)) return 23;
+        for (attempt = 0; attempt < 3000; ++attempt)
+        {
+            if (wine_fsync_waitv_fallback_active(waitv_registry)) break;
+            usleep(1000);
+        }
+        if (attempt == 3000) return 24;
+        for (attempt = 0; attempt < 3000; ++attempt)
+        {
+            if (__atomic_load_n(&fallback_eintr_result, __ATOMIC_ACQUIRE) != -99) break;
+            if (pthread_kill(thread, SIGUSR1)) return 25;
+            usleep(1000);
+        }
+        if (pthread_join(thread, NULL)) return 26;
+        if (fallback_eintr_result != -1 || fallback_eintr_error != EINTR) return 27;
+        if (!fallback_signal_seen || wine_fsync_waitv_fallback_active(waitv_registry)) return 28;
+        puts("PASS: fallback EINTR unregisters its owner slot");
+    }
 
     /*
      * Wine wait-all waits on each object in sequence. A one-entry vector uses
